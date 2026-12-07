@@ -32,6 +32,12 @@ UD-IQ4_XS ships nothing was measured.
 
 **Before you use it**
 
+- **It can break code that is asked for in a language other than English** (found on 2026-12-08, after the release).
+  Asked in Russian or Thai for a Python function, it sometimes translates a keyword or a built-in:
+  `for i в диапазоне(2, n):` instead of `for i in range(2, n):`. Of 30 such answers (five requests, six seeds), a
+  code block does not parse in 6 with the trunk adapter and in 6 with both adapters; the unchanged model: 0. The
+  control check did not see it, because it only looks for expected words. If you ask for code in another language,
+  check that it runs, or do not load the adapter for that.
 - It is a preview. The adapter was picked on the benchmark behind this table, and a retrained one follows.
 - It sometimes writes a brand name in the script of the answer: "듀오링고 (Duolingo)" where the unchanged model writes
   "Duolingo".
@@ -97,6 +103,11 @@ What it costs, as far as it was measured:
   LPFchan's LoRA also in two of the three Arabic answers. Some of the native spellings are wrong.
 - **It is not a local change.** On clean text of the unchanged model the adapter's most likely next token differs at
   8.1% of the positions, English and code included (LPFchan's LoRA: 1.0%).
+- **Code asked for in another language.** HumanEval+ below is in English and does not show this: in the five code
+  requests of the control set (Russian, Thai, Japanese, German, Greek; six seeds, 30 answers per variant) a Python
+  block does not parse in: unchanged model 0, LPFchan's LoRA 2, Ungarbled 1, trunk adapter 6, trunk adapter with LPFchan's LoRA 6.
+  At the model card's sampling preset: unchanged model 0, both adapters 5. Counted by parsing each Python block of
+  the published control answers (`c_code_*`) with `ast.parse`.
 - **Tasks.** HumanEval+: 146 of 164 tasks solved by the unchanged model, 148 with the adapter (the two differ on six
   tasks, exact McNemar p = 0.69). A 60-request tool-calling test shows no difference either. Knowledge, mathematics
   and instruction following were not tested.
