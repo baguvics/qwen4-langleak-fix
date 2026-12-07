@@ -1,0 +1,130 @@
+{
+ "about": "Hand-reviewed repairs of data/train/pairs.jsonl, applied by train/repair_pairs.py. Every pair in which pairs_lib.lost_names() reports a lost name was read; the entries below are the ones where the correction rewrote or dropped a real name, an abbreviation or a technical term. All other reported names were slips written in capitals (DAYS, BOOK, ALWAYS, newPositions and the like) and those pairs stay as they are.",
+ "drop_instructions": {
+  "0": "vaccines and the immune system: the same request is the c_en_native control of eval/prompts.json (similarity 0.99)",
+  "1": "why the seasons change, for a ten-year-old: similarity 0.71 to prompt s4 of the yi-sudo set (why it rains, for a child)",
+  "3": "inflation: topic of prompt s9 of the yi-sudo set (similarity 0.79)",
+  "5": "the water cycle: close to prompt s4 of the yi-sudo set (why it rains)",
+  "11": "cover letter for a job as a librarian: similarity 0.72 to topic s3 of eval/prompts.json",
+  "13": "invitation to a colleague's retirement celebration: similarity 0.75 to topic s3 of eval/prompts.json (a thank-you letter to a colleague)",
+  "31": "fairy tale about a fox: similarity 0.71 to prompt s10 of the yi-sudo set (a short story about a cat)",
+  "37": "planning a weekend hiking trip: close to prompt s2 of the yi-sudo set (a weekend trip)",
+  "40": "saving electricity at home: close to topic l1 of eval/prompts.json (smart electricity meters)",
+  "49": "falling asleep more easily: topic s2 of eval/prompts.json and s6 of the yi-sudo set (similarity 0.76)"
+ },
+ "fix_prompts": [
+  {
+   "lang": "es",
+   "n": 52,
+   "old": "una town medieval",
+   "new": "una ciudad medieval",
+   "why": "the translated request itself carried an English word"
+  }
+ ],
+ "restore": [
+  {
+   "lang": "ru",
+   "n": 20,
+   "seed": 0,
+   "token": "Zoom",
+   "why": "\"в Zoom-встрече\" became \"в видеовстрече\""
+  },
+  {
+   "lang": "ru",
+   "n": 27,
+   "seed": 0,
+   "token": "Telegram",
+   "why": "became \"Телеграм\" next to TikTok and Instagram, which stayed"
+  },
+  {
+   "lang": "ru",
+   "n": 48,
+   "seed": 0,
+   "token": "brake",
+   "why": "\"V-brake\" became \"дисковый\", a different kind of brake"
+  },
+  {
+   "lang": "el",
+   "n": 22,
+   "seed": 0,
+   "token": "Microsoft",
+   "why": "the company name was dropped"
+  },
+  {
+   "lang": "ar",
+   "n": 44,
+   "seed": 0,
+   "token": "Tandem",
+   "why": "app name transliterated"
+  },
+  {
+   "lang": "ar",
+   "n": 44,
+   "seed": 0,
+   "token": "HelloTalk",
+   "why": "app name transliterated"
+  },
+  {
+   "lang": "ar",
+   "n": 57,
+   "seed": 0,
+   "token": "DRM",
+   "why": "abbreviation spelt out"
+  },
+  {
+   "lang": "he",
+   "n": 54,
+   "seed": 0,
+   "token": "FOMO",
+   "why": "abbreviation replaced by a paraphrase"
+  },
+  {
+   "lang": "hi",
+   "n": 27,
+   "seed": 0,
+   "token": "YouTube",
+   "why": "name transliterated"
+  },
+  {
+   "lang": "hi",
+   "n": 39,
+   "seed": 0,
+   "token": "WhatsApp",
+   "why": "name transliterated"
+  },
+  {
+   "lang": "hi",
+   "n": 44,
+   "seed": 0,
+   "token": "YouTube",
+   "why": "name transliterated"
+  },
+  {
+   "lang": "hi",
+   "n": 44,
+   "seed": 0,
+   "token": "Tandem",
+   "why": "name replaced by a garbled word"
+  }
+ ],
+ "replace_in_chosen": [
+  {
+   "lang": "th",
+   "n": 17,
+   "seed": 0,
+   "old": "ตัวหมากทรงคลาสสิก",
+   "new": "ตัวหมากทรง Staunton คลาสสิก",
+   "why": "the name of the chess-piece design was dropped together with a real slip (\"classique\")"
+  },
+  {
+   "lang": "de",
+   "n": 58,
+   "seed": 0,
+   "old": "Co-Arbeitsräume",
+   "new": "Coworking-Spaces",
+   "why": "an established loan word was replaced by an invented compound"
+  }
+ ],
+ "restore_symbols": "Single Greek letters used as symbols (wavelength, micro, pi) that a correction removed are put back in every pair.",
+ "drop_rule": "train/topic_overlap.py embeds every training request in every language and every evaluation prompt (eval/prompts.json, the yi-sudo set, eval/prompts_sealed.json) with BAAI/bge-m3. An instruction is dropped when its highest cosine similarity to any evaluation prompt is 0.70 or more (seven instructions: 0, 1, 3, 11, 13, 31, 49). Instructions 5, 37 and 40 score lower (0.58 to 0.63) and were dropped by hand before the measurement existed; they stay dropped. The highest similarity of a kept instruction is 0.69; the highest to the sealed set is 0.66. The measurement is in data/train/topic_overlap.json."
+}

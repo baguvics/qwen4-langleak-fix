@@ -1,0 +1,11 @@
+# local paths and run outputs never go into the repo
+local.json
+local/
+out/
+__pycache__/
+*.pyc
+# generated data stays local; only the pair file of the published adapter is kept
+data/*
+!data/train/
+data/train/*
+!data/train/pairs.jsonl
