@@ -3,7 +3,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pairs_lib import build_example, diff_hunks, lost_names, name_tokens, split_holdout  # noqa: E402
+from pairs_lib import (EDIT_CLASSES, build_example, diff_hunks, edit_class, largest_drop, length_ratio, lost_names, name_tokens, outside_edits, removed,  # noqa: E402
+                       split_holdout, tokens, word_hunks)
 
 
 def main():
@@ -39,6 +40,31 @@ def main():
     assert sorted(r["n"] for r in split_holdout(list(reversed(rows)))[1]) == sorted(r["n"] for r in held)
     train, held = split_holdout(rows + [dict(r, seed=1) for r in rows])               # two seeds: prompts stay together
     assert len(held) == 32 and not {r["n"] for r in held} & {r["n"] for r in train}
+
+    # dataset checks
+    assert tokens("в Zoom-встрече") == ["в", " ", "Zoom", "-", "встрече"]
+    assert tokens("сборa 花期") == ["сбор", "a", " ", "花期"]                              # a glued Latin letter is its own token
+    assert removed(["a", "b", "a", "c"], ["a", "c"]) == ["b", "a"] and removed([], ["x"]) == []
+    r, c = "Das ist maybe ein guter Plan.", "Das ist vielleicht ein guter Plan."
+    assert [("".join(tokens(r)[a0:a1]), "".join(tokens(c)[b0:b1])) for a0, a1, b0, b1 in word_hunks(r, c)] == [("maybe", "vielleicht")]
+    assert word_hunks("ein  Plan", "ein Plan") == []                                    # white space only
+    assert outside_edits(r, c, ["maybe"]) == []
+    # the neighbour of a replaced word may change with it; a change far from any slip may not
+    r, c = "Das ist a good Plan, den wir morgen besprechen werden.", "Das ist ein guter Plan, den wir heute besprechen."
+    assert outside_edits(r, c, ["good"]) == [("morgen", "heute"), (" werden", "")]
+    assert outside_edits(r, c, ["good"], slack=0) == [("a", "ein"), ("morgen", "heute"), (" werden", "")]
+    assert outside_edits("x 也 y", "x y", ["也"]) == [] and outside_edits("x 也 y", "x y", []) == [("也 ", "")]
+    assert length_ratio("ab cd ef gh", "ab cd ef") == 0.75 and length_ratio("", "") == 0
+    assert largest_drop("Gut. This matters a lot, really. Danke!", "Gut. Danke!") == (23, ". This matters a lot, really", "")
+    assert largest_drop("ein memory Test", "ein Speicher Test") == (0, "", "")          # replaced by a longer word
+    assert largest_drop("x participating y", "x 참여 y")[0] == 11
+    assert edit_class("Lotte건설", "롯데건설", False) == "capitalised Latin word replaced"
+    assert edit_class("memory", "память", False) == "lower-case Latin word replaced"
+    assert edit_class(" (Inflation)", "", False) == "Latin gloss removed" and edit_class(" (CPI)", "", False) == "Latin gloss removed"
+    assert edit_class(")", "", False) == "words removed" and edit_class(" werden", "", True) == "words removed"
+    assert edit_class("ночю", "ночью", False) == "similar spelling" and edit_class("money", "Geld", True) == "different word"
+    assert edit_class("", " памяти", False) == "words added" and edit_class("1.", "1)", True) == "punctuation or digits"
+    assert set(EDIT_CLASSES) >= {edit_class(x, y, z) for x, y, z in (("a", "b", True), ("A b", "в", False), ("", "x", True))}
     print("pairs_lib: all tests passed")
 
 

@@ -14,10 +14,15 @@ pairs is the one that later scores the adapter; the README says what that means 
 `train/repair_pairs.py` applies the hand-reviewed fixes of `train/pair_fixes.json` to an existing pairs file.
 
 Nothing is started without --gpu-free. Every stage appends to its file and skips what is already there.
+`--attach URL` uses a llama-server that is already running (a rented machine) and starts none.
+`--instructions FILE --dir DIR --code-aware` builds the second group of pairs, from requests for code, commands, file
+names and formulas (train/instructions_code.json; rules in train/code_pairs.py): only script slips are sent to the
+correction, and a correction is kept only if it leaves every code span and every Latin word as it was.
 `--parallel N` (generate, correct) sends N requests at a time to N server slots that share the context window.
 The evaluation prompts in eval/prompts.json are not used here.
 """
 import argparse
+import contextlib
 import difflib
 import json
 import os
@@ -34,6 +39,7 @@ import detect  # noqa: E402
 import lfcore  # noqa: E402
 import lfserver  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import code_pairs  # noqa: E402
 import pairs_lib  # noqa: E402
 
 OUT = os.path.join(ROOT, "data", "train")
@@ -69,6 +75,33 @@ def server(cfg, name, log, a):
                            log_path=os.path.join(OUT, log))
 
 
+@contextlib.contextmanager
+def serve(cfg, name, log, a, slots=True):
+    """The address of a server: the one given with --attach, or one started here and stopped afterwards."""
+    if a.attach:
+        yield a.attach.rstrip("/")
+    elif slots:
+        with server(cfg, name, log, a) as base:
+            yield base
+    else:
+        with lfserver.Server(cfg, name, log_path=os.path.join(OUT, log)) as base:
+            yield base
+
+
+def instructions(a):
+    """(list of English instructions, number of the first one)."""
+    with open(a.instructions or os.path.join(ROOT, "train", "instructions.json"), encoding="utf8") as f:
+        d = json.load(f)
+    return d["instructions"], int(d.get("offset", 0))
+
+
+SCRIPT_SLIPS = ("cjk", "other", "glued")
+
+
+def script_slips(an):
+    return {k: an[k] for k in SCRIPT_SLIPS if an.get(k)}
+
+
 def read(name):
     p = os.path.join(OUT, name)
     if not os.path.exists(p):
@@ -93,27 +126,31 @@ def guard_server(cfg):
 
 
 def cmd_translate(cfg, a):
-    ins = json.load(open(os.path.join(ROOT, "train", "instructions.json"), encoding="utf8"))["instructions"]
+    ins, first = instructions(a)
+    ins = {first + i: text for i, text in enumerate(ins)}
     done = {(r["lang"], r["n"]) for r in read("prompts.jsonl")}
-    todo = [(lang, n) for lang in TARGETS for n in range(len(ins)) if (lang, n) not in done]
+    todo = [(lang, n) for lang in TARGETS for n in ins if (lang, n) not in done]
     if a.limit:
         todo = todo[::max(1, len(todo) // a.limit)][:a.limit]   # spread over the languages
     if not todo:
         return print("prompts: already complete")
-    srv = guard_server(cfg)
-    with lfserver.Server(cfg, srv, log_path=os.path.join(OUT, "translate.server.log")) as base, \
+    srv = "clean" if a.attach else guard_server(cfg)
+    with serve(cfg, srv, "translate.server.log", a) as base, \
             open(os.path.join(OUT, "prompts.jsonl"), "a", encoding="utf8") as f:
-        kept = 0
-        for i, (lang, n) in enumerate(todo, 1):
+        def work(item):
+            lang, n = item
             name = lfcore.LANGS[lang]["name"]
             ask = (f"Translate the following instruction into {name}. Output only the translation, with no quotation marks "
                    f"and no comments.\n\n{ins[n]}")
             for attempt, temp in enumerate((0.2, 0.5, 0.7)):
                 text, fin, _ = chat(base, ask, 300, zlib.crc32(f"{lang}{n}{attempt or ''}".encode()),
                                     dict(temperature=temp, top_p=0.9), {"script_guard": True} if srv == "guard" else None)
-                ok = translation_ok(lang, ins[n], text, fin)
+                ok = translation_ok(lang, ins[n], text, fin, a.code_aware)
                 if ok:
                     break
+            return text, ok, attempt
+        kept = 0
+        for i, ((lang, n), (text, ok, attempt)) in enumerate(pooled(todo, work, a.parallel), 1):
             f.write(json.dumps(dict(lang=lang, n=n, prompt=text, ok=ok, attempt=attempt), ensure_ascii=False) + "\n")
             f.flush()
             kept += ok
@@ -121,16 +158,26 @@ def cmd_translate(cfg, a):
     print()
 
 
-def translation_ok(lang, source, text, finish):
-    """A usable translated instruction: clean, one line, not an answer to the instruction, numbers kept."""
-    _, bad = leaks(lang, text)
-    ok = finish == "stop" and not bad and 10 < len(text) < 600 and "\n" not in text.strip()
+def translation_ok(lang, source, text, finish, keep_source_words=False):
+    """A usable translated instruction: clean, one line, not an answer to the instruction, numbers kept.
+
+    keep_source_words: the instruction names commands, file names, formulas or a programming language. Those stay
+    Latin in a correct translation, so every Latin word that the English instruction has is taken out before the
+    translation is looked at (a translation that only repeats the English text is then empty, and fails)."""
+    full = text
+    if keep_source_words:
+        for w in sorted(set(re.findall(r"[A-Za-z][A-Za-z0-9]*", source)), key=len, reverse=True):
+            text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(w) + r"(?![A-Za-z0-9])", " ", text)
+        if "latin" in lfcore.LANGS[lang]["native"]:
+            text = full       # a Latin-script language shares words with English: judge the whole text
+    _, bad = leaks(lang, text, source if keep_source_words else "")
+    ok = finish == "stop" and not bad and 10 < len(full) < 600 and "\n" not in full.strip()
     dense = lang in ("ko", "ja", "zh", "zh-Hant")                         # fewer characters per word than English
-    ok = ok and len(text) <= (1.0 if dense else 2.2) * len(source) + 30   # longer means it answered instead of translating
-    ok = ok and all(num in text for num in re.findall(r"\d+", source))   # "about 150 words" must stay 150
+    ok = ok and len(full) <= (1.0 if dense else 2.2) * len(source) + 30   # longer means it answered instead of translating
+    ok = ok and all(num in full for num in re.findall(r"\d+", source))   # "about 150 words" must stay 150
     if "latin" not in lfcore.LANGS[lang]["native"]:
         return ok and native_share(lang, text) > 0.85
-    return ok and text.split()[:3] != source.split()[:3]                  # not simply repeated in English
+    return ok and full.split()[:3] != source.split()[:3]                  # not simply repeated in English
 
 
 def save_prompt_check(base, user):
@@ -147,14 +194,14 @@ def save_prompt_check(base, user):
 def cmd_generate(cfg, a):
     only = set(a.langs.split(",")) if a.langs else None
     prompts = [r for r in read("prompts.jsonl") if r["ok"] and (only is None or r["lang"] in only)]
-    done = {(r["lang"], r["n"], r.get("seed", 0)) for r in read("answers.jsonl")}
+    done = {(r["lang"], r["n"], r.get("seed", 0)) for r in read(a.answers)}
     todo = [dict(r, seed=s) for s in range(a.seeds) for r in prompts if (r["lang"], r["n"], s) not in done]
     if a.limit:
         todo = todo[::max(1, len(todo) // a.limit)][:a.limit]   # spread over the languages
     if not todo:
         return print("answers: already complete")
-    with server(cfg, "clean", "generate.server.log", a) as base, \
-            open(os.path.join(OUT, "answers.jsonl"), "a", encoding="utf8") as f:
+    with serve(cfg, "clean", "generate.server.log", a) as base, \
+            open(os.path.join(OUT, a.answers), "a", encoding="utf8") as f:
         save_prompt_check(base, todo[0]["prompt"])
 
         def work(r):
@@ -196,8 +243,16 @@ def fragment_list(an):
     return out[:20]
 
 
+def usable(pair):
+    return (pair["finish"] == "stop" and pair["clean"] and 0.90 <= pair["ratio"] < 1.0 and not pair["lost_names"]
+            and not pair.get("code_kept"))
+
+
 def cmd_correct(cfg, a):
     answers = [r for r in read("answers.jsonl") if r["leak"] and r["finish"] == "stop"]
+    if a.code_aware:
+        # only answers whose code is sound and that have a slip of script outside it; Latin words are never "slips" here
+        answers = [r for r in answers if code_pairs.legit(r["text"])[0] and script_slips(leaks(r["lang"], r["text"], r["prompt"])[0])]
     key = lambda r: (r["lang"], r["n"], r.get("seed", 0))  # noqa: E731
     done = {key(r) for r in read("pairs.jsonl")} | {key(r) for r in read("rejected_pairs.jsonl")}
     todo = [r for r in answers if key(r) not in done]
@@ -205,35 +260,41 @@ def cmd_correct(cfg, a):
         todo = todo[::max(1, len(todo) // a.limit)][:a.limit]   # spread over the languages
     if not todo:
         return print("pairs: already complete")
-    srv = guard_server(cfg)
+    srv = "clean" if a.attach else guard_server(cfg)
     extra = {"script_guard": True} if srv == "guard" else None
-    with server(cfg, srv, "correct.server.log", a) as base, \
+    with serve(cfg, srv, "correct.server.log", a) as base, \
             open(os.path.join(OUT, "pairs.jsonl"), "a", encoding="utf8") as f, \
             open(os.path.join(OUT, "rejected_pairs.jsonl"), "a", encoding="utf8") as fr:
         def work(r):
             lang, name = r["lang"], lfcore.LANGS[r["lang"]]["name"]
             an, _ = leaks(lang, r["text"], r["prompt"])
-            frags = fragment_list(an)
+            frags = fragment_list(script_slips(an) if a.code_aware else an)
             ask = (f"The following {name} text contains words or characters from other languages that slipped in by mistake: "
                    f"{', '.join(frags)}. Rewrite the text and replace only those slips with the correct {name} words. "
                    f"Names of products, companies, people and places, abbreviations, units and formula symbols are not "
                    f"slips: leave them as they are. "
+                   + ("Everything inside code blocks and inline code, and every command, file name, web address and "
+                      "formula, must be copied exactly as it is. " if a.code_aware else "") +
                    f"Keep every other word, the formatting and the line breaks exactly as they are. Output only the corrected "
                    f"text.\n\n{r['text']}")
             best = None
             for attempt, sampling in enumerate((dict(temperature=0), dict(temperature=0.4, top_p=0.9))):
                 text, fin, _ = chat(base, ask, int((r["n_tokens"] or 900) * 1.3) + 80, 1000 + attempt, sampling, extra)
-                _, bad = leaks(lang, text, r["prompt"])
+                an2, bad = leaks(lang, text, r["prompt"])
                 ratio = similarity(lang, r["text"], text)
                 best = dict(lang=lang, n=r["n"], seed=r.get("seed", 0), prompt=r["prompt"], rejected=r["text"], chosen=text, fragments=frags,
                             ratio=round(ratio, 4), clean=not bad, finish=fin, attempt=attempt,
                             lost_names=pairs_lib.lost_names(r["text"], text))
-                if fin == "stop" and not bad and 0.90 <= ratio < 1.0 and not best["lost_names"]:
+                if a.code_aware:
+                    best["clean"] = not script_slips(an2)
+                    best["kind"] = "slip_in_code_answer"
+                    best["code_kept"] = code_pairs.keep_code(r["text"], text) + code_pairs.legit(text)[1]
+                if usable(best):
                     break
             return best
         kept = 0
         for i, (r, best) in enumerate(pooled(todo, work, a.parallel), 1):
-            ok = best["finish"] == "stop" and best["clean"] and 0.90 <= best["ratio"] < 1.0 and not best["lost_names"]
+            ok = usable(best)
             (f if ok else fr).write(json.dumps(best, ensure_ascii=False) + "\n")
             f.flush()
             fr.flush()
@@ -261,16 +322,22 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="process at most N items (for a trial run)")
     ap.add_argument("--seeds", type=int, default=1, help="generate: answers per prompt (more seeds give more pairs)")
     ap.add_argument("--langs", help="generate: only these languages, comma separated (extra seeds where pairs are few)")
-    ap.add_argument("--parallel", type=int, default=1, choices=[1, 2, 3, 4], help="generate, correct: requests at a time")
+    ap.add_argument("--parallel", type=int, default=1, choices=range(1, 17), metavar="N",
+                    help="generate, correct: requests at a time (1 to 4 on a 16 GB GPU)")
     ap.add_argument("--dir", help="work directory instead of data/train (for a trial run)")
     ap.add_argument("--local")
+    ap.add_argument("--attach", help="address of a running llama-server, for example http://127.0.0.1:8080; none is started")
+    ap.add_argument("--instructions", help="instructions file instead of train/instructions.json")
+    ap.add_argument("--answers", default="answers.jsonl", help="generate: file name for the answers inside the work directory")
+    ap.add_argument("--code-aware", action="store_true",
+                    help="requests for code and other Latin text that must stay: see train/code_pairs.py")
     a = ap.parse_args()
-    cfg = lfcore.load_local(a.local)
+    cfg = {} if a.attach and a.stage != "stats" else lfcore.load_local(a.local)
     if a.dir:
         global OUT
         OUT = os.path.abspath(a.dir)
     os.makedirs(OUT, exist_ok=True)
-    if a.stage != "stats" and not a.gpu_free:
+    if a.stage != "stats" and not a.gpu_free and not a.attach:
         sys.exit("this stage starts llama-server: pass --gpu-free when the GPU is free for it")
     {"translate": cmd_translate, "generate": cmd_generate, "correct": cmd_correct, "stats": cmd_stats}[a.stage](cfg, a)
 

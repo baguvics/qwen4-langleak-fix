@@ -4,8 +4,10 @@ local/
 out/
 __pycache__/
 *.pyc
-# generated data stays local; only the pair file of the published adapter is kept
+# generated data stays local; only the pair files of the three builds are kept
 data/*
 !data/train/
 data/train/*
 !data/train/pairs.jsonl
+!data/train/pairs_v2.jsonl
+!data/train/pairs_v3.jsonl

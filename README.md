@@ -6,46 +6,63 @@ LoRA files, loaded into a stock llama.cpp, remove most of it.
 
 **Download**
 
-- `Qwen4-35B-A3B-langleak-fix-LoRA-F16.gguf`, the trunk adapter made here, from
+- `Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf`, the trunk adapter made here (version 1.0), from
   [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA);
-- `qwen4-35b-a3b-multilingual-fix.gguf`, LPFchan's LoRA v3.1, from
+- `qwen4-35b-a3b-multilingual-fix.gguf`, LPFchan's LoRA, from
   [LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA).
+  Every number on this page was measured with its version 3.1 (sha256 `07c52edf…8320`, full hash
+  [below](#files-and-settings)) unless the sentence says v3.2. Version 3.2 came out on 2026-12-08 under the same
+  file name; by its changelog only the part for Traditional Chinese changed. On the main set it cannot be told
+  from v3.1, alone or with this adapter (numbers under [The measurements in short](#the-measurements-in-short)).
 
 **Run** (llama.cpp `db7654fe6` or later, no patch):
 
 ```
-llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --jinja --lora Qwen4-35B-A3B-langleak-fix-LoRA-F16.gguf,qwen4-35b-a3b-multilingual-fix.gguf
+llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --jinja --lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf,qwen4-35b-a3b-multilingual-fix.gguf
 ```
+
+The second file of the command is LPFchan's LoRA. Since 2026-12-08 a download of it gives its version 3.2: with it
+this pair leaves 22 of 540 answers with a leak on the main set and passes 185 of 186 controls (with v3.1, as
+everywhere here unless the sentence says v3.2: 21 and 185).
 
 The numbers were measured with the n-gram table file of the Q8_0 quantisation standing in, under that name, for
 the second file of UD-IQ4_XS ([the two download steps](https://github.com/baguvics/langleak-bench/blob/main/results/qwen4-35b-a3b/README.md#results)). With the table file that
 UD-IQ4_XS ships nothing was measured.
 
-**What changes**: answers with a leak, of 540 (15 languages, 90 prompts, six seeds, thinking off):
+**What changes**: answers with a leak (15 languages, thinking off). The sealed test set is 90 prompts that no fix
+was tuned on, three seeds, scored once (the second of the two sealed sets of the benchmark; version 1.0 was not
+run on the first); the main set is 90 other prompts, six seeds.
 
-| Loaded | Answers with a leak |
-|---|---:|
-| nothing (unchanged model) | 263 (48.7%) |
-| LPFchan's LoRA v3.1 | 134 (24.8%) |
-| trunk adapter | 67 (12.4%) |
-| **both** | **18 (3.3%)** |
+| Loaded | Sealed test set, of 270 | Main set, of 540 |
+|---|---:|---:|
+| nothing (unchanged model) | 123 (45.6%) | 263 (48.7%) |
+| LPFchan's LoRA v3.1 | 68 (25.2%) | 134 (24.8%) |
+| trunk adapter v1.0 | 34 (12.6%) | 75 (13.9%) |
+| **both** | **18 (6.7%)** | **21 (3.9%)** |
+| both, with the `script_guard` sampler (patched build) | 4 (1.5%) | not run |
 
 **Before you use it**
 
-- **It can break code that is asked for in a language other than English** (found on 2026-12-08, after the release).
-  Asked in Russian or Thai for a Python function, it sometimes translates a keyword or a built-in:
-  `for i в диапазоне(2, n):` instead of `for i in range(2, n):`. Of 30 such answers (five requests, six seeds), a
-  code block does not parse in 6 with the trunk adapter and in 6 with both adapters; the unchanged model: 0. The
-  control check did not see it, because it only looks for expected words. If you ask for code in another language,
-  check that it runs, or do not load the adapter for that.
-- It is a preview. The adapter was picked on the benchmark behind this table, and a retrained one follows.
-- It sometimes writes a brand name in the script of the answer: "듀오링고 (Duolingo)" where the unchanged model writes
-  "Duolingo".
-- It costs speed: 7.7% of generation speed for the trunk adapter loaded with `--lora`, 0.5% for LPFchan's LoRA; the
-  two together were not timed.
+- **Version 1.0 does not leak less than the preview adapter of 2026-12-07.** On the main set, the only set both were
+  run on, the preview pair left 18 of 540 and this pair leaves 21; alone 67 and 75. Neither difference is
+  significant, and the preview was picked on that set. What 1.0 changes is the next point.
+- **Code asked for in a language other than English** was the defect of the preview: asked in Russian for a Python
+  function, it sometimes wrote `for i в диапазоне(2, n):` for `for i in range(2, n):`. Version 1.0 was trained
+  against that. On the sealed set all 39 answers with code parse, alone and with LPFchan's LoRA; on the main set all
+  30. On a third set of 84 such answers 2 still do not parse alone and 6 with LPFchan's LoRA (unchanged model: 0).
+  So it is far rarer and not gone: if you ask for code in another language, check that it runs.
+- **Names.** Alone, version 1.0 no longer writes "듀오링고 (Duolingo)" for "Duolingo" (0 of 65 first mentions of an
+  app; the preview: 7 of 58). Together with LPFchan's LoRA it still does, in Korean answers (8 of 62).
+- **Russian** is where the pair leaves the most: 7 of 36 answers on the main set, 4 of 18 on the sealed set
+  (there Simplified Chinese has as many).
+- **It costs speed.** Not timed for version 1.0. The preview adapter, which has the same shape, cost 7.7% of
+  generation speed loaded with `--lora`; LPFchan's LoRA 0.5%.
+- **Not measured with version 1.0:** the coding benchmark, the tool-calling test, the model card's exact sampling
+  preset, thinking on, and the reading by a native speaker. Those were run with the two earlier builds of the
+  adapter and are reported as such [below](#three-builds-of-the-adapter).
 
-The rest of this page: what the repository holds, the measurements in more detail, the files and their hashes, the
-sampler, the training recipe and the limits.
+The rest of this page: what the repository holds, the measurements in more detail, the three builds of the adapter,
+the files and their hashes, the sampler, the training recipe and the limits.
 
 ## What is here
 
@@ -62,62 +79,127 @@ How well they work, next to the other public fixes that could be run, is measure
 [Qwen4-35B-A3B page](https://github.com/baguvics/langleak-bench/blob/main/results/qwen4-35b-a3b/README.md):
 the tables, every answer behind them, the method and its limits are there and are not repeated here.
 
-**Status: preview.** The sampler is final for this release. The trunk adapter is a preview build with one known
-defect (it sometimes writes a brand name in the script of the answer, see [Limits](#limits)). A retrained adapter,
-scored once on a test set that was sealed before its training, follows.
+**Status: version 1.0 of the adapter.** It is the third training run. The first was published as a preview on
+2026-12-07; the second was measured and not published as a file. The sampler is unchanged since the preview.
 
 ## The measurements in short
 
-The trunk adapter and LPFchan's output-matrix LoRA fix different halves of the problem, and they stack. Answers with
-a leak, of 540 (15 languages, 90 prompts, six seeds, thinking off, Unsloth UD-IQ4_XS with the n-gram table file in
-Q8_0, as described in the benchmark):
+The trunk adapter and LPFchan's output-matrix LoRA fix different halves of the problem, and they stack. Main set:
+answers with a leak, of 540 (15 languages, 90 prompts, six seeds, thinking off, Unsloth UD-IQ4_XS with the n-gram
+table file in Q8_0, as described in the benchmark):
 
 | Variant | Answers with a leak | Controls passed |
 |---|---:|---:|
 | unchanged model | 263 (48.7%) | 184/186 |
-| LPFchan's LoRA v3.1 | 134 (24.8%) | 185/186 |
-| trunk adapter | 67 (12.4%) | 186/186 |
-| **trunk adapter + LPFchan's LoRA v3.1** | **18 (3.3%)** | 186/186 |
-| trunk adapter + LPFchan's LoRA v3.1 + `script_guard` | 4 (0.7%) | 184/186 |
+| LPFchan's LoRA v3.1 | 134 (24.8%) | 183/186 |
+| trunk adapter v1.0 | 75 (13.9%) | 185/186 |
+| **trunk adapter v1.0 + LPFchan's LoRA v3.1** | **21 (3.9%)** | 185/186 |
 
-- LPFchan's LoRA removes most Chinese, Japanese and Korean characters that do not belong and leaves many Latin
-  words. The trunk adapter removes Latin and glued words and leaves more of those characters. Hence the pair. The
-  two change disjoint sets of tensors (`output.weight` in one, attention and Gated DeltaNet projections in the
-  other), so the order in the `--lora` list cannot matter.
-- The sampler row has a price: two of the 186 control requests leave out the requested term Wi-Fi where the pair
-  alone passes all 186, with LPFchan's LoRA v3.1 and no trunk adapter the sampler ran the arguments of a tool call
-  into a loop, and generation is 2.9% slower.
+- LPFchan's LoRA removes most Chinese, Japanese and Korean characters that do not belong (131 answers with one →
+  15) and leaves many Latin words (164 → 103). The trunk adapter removes more of the Latin and glued words (164 →
+  40, 80 → 16) and leaves more of those characters (28). Together: 1 answer with such a character, 17 with a Latin
+  word, 2 with a glued word. The two change disjoint sets of tensors (`output.weight` in one, attention and Gated DeltaNet projections in the other), so the order in the
+  `--lora` list cannot matter.
+- **LPFchan's LoRA v3.2** (2026-12-08), same prompts and seeds: 130 answers with a leak alone (24.1%; v3.1 134)
+  and 22 with trunk adapter v1.0 (4.1%; v3.1 21), controls 183/186 and 185/186. Neither difference is
+  significant (p by prompt 1). Alone it has fewer leaks in Traditional Chinese, 11 of 36 answers against 16;
+  with the trunk adapter 2 of 36 with both. It was not run on the sealed sets.
+- The control column now also parses the code: a control that asks for a Python function passes only if every
+  Python block of the answer parses. The preview release counted 186 of 186 for its pair because the check only
+  looked for expected words; with the parse rule the preview pair has 179 and this pair 185.
 - The 90 prompts are six topics in fifteen languages, so they are not 90 independent units. Every fix has fewer
   leaking answers than the unchanged model in all six topics and in 14 or 15 of the 15 languages; resampling whole
-  languages gives 35.0–63.0% for the unchanged model and 1.3–5.9% for the pair.
-- Without any adapter the sampler alone leaves 35 of 180 answers with a leak on the two-seed run (unchanged model
-  89); with LPFchan's LoRA v3.1 it leaves 9.
-- Another trained fix, Cold-ServeLabs' Ungarbled LoRA, leaves 120 of 540 alone on the same benchmark. On German,
-  French and Japanese, the languages it was focused on, the benchmark cannot tell it from the trunk adapter. The
-  benchmark is the trunk adapter's home ground: the adapter was picked on it.
+  languages gives 35.0–63.0% for the unchanged model and 1.5–6.9% for the pair.
+- **The sealed test set** (90 new prompts, three seeds, 270 answers per variant, scored once with a scorer fixed
+  before the first answer): unchanged model 123, LPFchan's LoRA v3.1 68, trunk adapter v1.0 34, the pair 18, the
+  pair with `script_guard` 4. No fix was tuned on these prompts. Its hash was written down before the pairs of this
+  training run existed; it was not published in advance, so this rests on the project's own record. The set and
+  every answer are in the benchmark.
+- With the sampler on top the sealed set has 4 of 270. The sampler's price as measured so far: with LPFchan's LoRA
+  v3.1 and no trunk adapter it ran the arguments of a tool call into a loop, together with the preview pair two
+  brand requests left out the requested term Wi-Fi, and generation is 2.9% slower. It needs a patched build.
+- Other trained fixes on the same benchmark, each alone: Cold-ServeLabs' Ungarbled LoRA v2 leaves 111 of 540 on the
+  main set and 45 of 270 on the sealed set; RheinIndustries' EuroLangLock LoRA (universal) 51 of 180 on the
+  two-seed main set (unchanged model 89) and 86 of 270 on the sealed set. On German, French and Japanese, the
+  languages the Ungarbled LoRAs were focused on, the benchmark cannot tell Ungarbled v2 from the trunk adapter (7 of
+  108 each). The main set is the home ground of the trunk adapter's first build, which was picked on it.
 
 What it costs, as far as it was measured:
 
-- **Names.** Asked about language-learning apps with no instruction on spelling, the preview adapter writes
-  "듀오링고 (Duolingo)" where the unchanged model writes "Duolingo": in all three Korean answers, and together with
-  LPFchan's LoRA also in two of the three Arabic answers. Some of the native spellings are wrong.
+- **Code asked for in another language.** Answers with a Python block that does not parse, or with none:
+
+  | Set | unchanged | LPFchan v3.1 | v1.0 | v1.0 + LPFchan v3.1 |
+  |---|---:|---:|---:|---:|
+  | sealed set, 39 answers (13 requests, 10 languages) | 0 | 1 | 0 | 0 |
+  | main set, 30 answers (5 requests) | 0 | 2 | 0 | 0 |
+  | development code set, 84 answers (28 requests, 11 languages) | 0 | not run | 2 | 6 |
+
+  The six of the last cell are Ukrainian, Greek and Russian answers such as `для символ в строка:`. HumanEval+ is
+  in English and does not show this kind of failure.
+- **Names.** Asked about language-learning apps with no instruction on spelling: 0 of 65 first mentions in brackets
+  after a native spelling with version 1.0 alone, 8 of 62 together with LPFchan's LoRA, all in Korean answers
+  (unchanged model 0 of 62, LPFchan's LoRA alone 0 of 63).
 - **It is not a local change.** On clean text of the unchanged model the adapter's most likely next token differs at
-  8.1% of the positions, English and code included (LPFchan's LoRA: 1.0%).
-- **Code asked for in another language.** HumanEval+ below is in English and does not show this: in the five code
-  requests of the control set (Russian, Thai, Japanese, German, Greek; six seeds, 30 answers per variant) a Python
-  block does not parse in: unchanged model 0, LPFchan's LoRA 2, Ungarbled 1, trunk adapter 6, trunk adapter with LPFchan's LoRA 6.
-  At the model card's sampling preset: unchanged model 0, both adapters 5. Counted by parsing each Python block of
-  the published control answers (`c_code_*`) with `ast.parse`.
-- **Tasks.** HumanEval+: 146 of 164 tasks solved by the unchanged model, 148 with the adapter (the two differ on six
-  tasks, exact McNemar p = 0.69). A 60-request tool-calling test shows no difference either. Knowledge, mathematics
-  and instruction following were not tested.
-- **A reader.** In a blind comparison of 24 pairs of Russian answers by the author, a native speaker of Russian, the
-  adapter's answer was better in 12, no difference in 11, the unchanged model's better in 1; two of the adapter's 24
-  answers still hold Chinese characters.
-- **Speed.** 7.7% of generation speed for the adapter loaded with `--lora`, 2.9% for the sampler.
+  7.5% of the positions, English and code included (LPFchan's LoRA: 1.0%; both: 7.9%).
+- **Tasks: measured on the earlier builds only.** HumanEval+: 146 of 164 tasks solved by the unchanged model, 148
+  with the preview adapter, 149 with the second build (exact McNemar p = 0.69 and 0.38). A 60-request tool-calling
+  test: 58 correct without an adapter, 59 with either build. Version 1.0 was not run on either. Knowledge,
+  mathematics and instruction following were not tested with any build.
+- **A reader: the preview only.** In a blind comparison of 24 pairs of Russian answers by the author, a native
+  speaker of Russian, the preview adapter's answer was better in 12, no difference in 11, the unchanged model's
+  better in 1. Not repeated for version 1.0.
+- **Speed.** 7.7% of generation speed for the preview adapter loaded with `--lora`, 2.9% for the sampler; version
+  1.0 has the same rank on the same tensors and was not timed.
 
 The numbers, the intervals and the answers behind them:
 [langleak-bench, first model measured](https://github.com/baguvics/langleak-bench/blob/main/results/qwen4-35b-a3b/README.md).
+
+## Three builds of the adapter
+
+The recipe is the same in all three (rank 16, preference loss, two epochs); the pairs differ.
+
+| | Preview (published 2026-12-07) | Second build (not published) | **Version 1.0** |
+|---|---:|---:|---:|
+| Pairs | 715 | 608: the 715 without rewritten names and without topics of an evaluation set | 1,085: those 608 and 477 from requests for code |
+| Main set, alone, of 540 | 67 | 62 | 75 |
+| Main set, with LPFchan v3.1, of 540 | 18 | 29 | 21 |
+| First sealed set, alone, of 270 | 39 | 39 | not run |
+| First sealed set, with LPFchan v3.1, of 270 | 10 | 10 | not run |
+| Second sealed set, alone, of 270 | not run | 31 | 34 |
+| Second sealed set, with LPFchan v3.1, of 270 | not run | 11 | 18 |
+| the same with `script_guard` | not run | 4 | 4 |
+| Second sealed set, code answers that parse, alone / with LPFchan v3.1, of 39 | not run | 36 / 27 | 39 / 39 |
+| Main set, code answers that parse, alone / with LPFchan v3.1, of 30 | 24 / 23 | 28 / 28 | 30 / 30 |
+| Development code set, alone / with LPFchan v3.1, of 84 | not run | 75 / 68 | 82 / 78 |
+| Names in brackets after a native spelling, alone / with LPFchan v3.1 | 7 of 58 / 13 of 60 | 3 of 59 / 8 of 64 | 0 of 65 / 8 of 62 |
+| Main-set controls with the parse rule, alone / with LPFchan v3.1, of 186 | 180 / 179 | 184 / 182 | 185 / 185 |
+| Hard controls, alone / with LPFchan v3.1, of 96 | 96 / 94 | 95 / 96 | 96 / 96 |
+| Same most likely next token as the unchanged model | 91.9% | 92.4% | 92.5% |
+
+How to read it:
+
+- **Leaks: the three builds are not told apart.** Main set, alone: 67, 62, 75; no pair of them differs
+  significantly (preview against 1.0: p by prompt 0.15; second against 1.0: 0.23). With LPFchan's LoRA: 18, 29, 21
+  (preview against 1.0: 0.8; second against 1.0: 0.26). First sealed set: the preview and the second build are level,
+  39 and 39, 10 and 10. The preview was picked on the main set, and 10 of its 60 training requests share a topic
+  with an evaluation set, so its main-set numbers flatter it; it has no row on the second sealed set, and version
+  1.0 has none on the first, which was used up before it was trained.
+- **On the second sealed set version 1.0 has more leaks than the second build in the pair: 18 against 11** (4
+  prompts with fewer leaks, 11 with more, p by prompt 0.12, +2.6 points with a 95% interval from +0.0 to +5.2);
+  alone 34 against 31 (p 1). With `script_guard` both pairs have 4. On the main set the same comparison went the
+  other way (21 against 29).
+- **Why 1.0 was released all the same: its code parses.** In the pair, 12 of the second build's 39 sealed code
+  answers are not valid Python (translated keywords in Russian, Ukrainian, Greek and Arabic answers); version 1.0
+  has none. The rule for choosing between the two was written down before any leak number of the third run
+  existed, on the development sets: release it if it is not significantly worse on leaks and has fewer code
+  failures. Both held (table above). The sealed result was then seen before the release was confirmed, so the
+  choice was made knowing the 18 against 11.
+- **Russian, alone:** version 1.0 leaves 9 of 36 Russian answers on the main set with a leak, the second build 1,
+  the preview 5 (unchanged model 23). In the pair: 7, 10 and 6. The per-language table is in the benchmark.
+- **Measured on the earlier builds only:** HumanEval+, the tool-calling test, the blind reading, speed, the model
+  card's sampling preset (pair: 7 of 180 with the preview, 11 with the second build; unchanged model 95), thinking
+  on (second build with LPFchan v3.1: 2 of 60; unchanged model 26), the eight-seed run on Latin-script languages
+  and the prompts of another project. The benchmark's page says for each table which build it is.
 
 ## Files and settings
 
@@ -126,18 +208,21 @@ was loaded and at which scale.
 
 | File | From | sha256 |
 |---|---|---|
-| trunk adapter, preview: `Qwen4-35B-A3B-langleak-fix-LoRA-F16.gguf` (715 pairs, epoch 2) | [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA), with the PEFT files | `3888a9cf3a7b613835464de97e2528d02d6124f1b22b02917f4f128a7f54cab1` |
-| LPFchan's LoRA v3.1, `qwen4-35b-a3b-multilingual-fix.gguf` | [LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA) | `07c52edfee69cc9b1bfadab5ed9a1ec11a4286dc312ef7392f7068256bbe8320` |
+| trunk adapter v1.0: `Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf` (1,025 pairs trained on, epoch 2) | [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA), with the PEFT files | `1a92e5505c3eb7e90ee7830d0c8d2e0d2b8f1093bcf6f14ebdcc5c698bf69330` |
+| trunk adapter, preview: `preview/Qwen4-35B-A3B-langleak-fix-LoRA-F16.gguf` (715 pairs, epoch 2) | the same repository, in the folder `preview/` since version 1.0 was uploaded; kept for the rows measured with it | `3888a9cf3a7b613835464de97e2528d02d6124f1b22b02917f4f128a7f54cab1` |
+| LPFchan's LoRA v3.1, `qwen4-35b-a3b-multilingual-fix.gguf` | [LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA), an earlier revision of the file that is v3.2 today (v3.2, used only where the text says so: sha256 `b126f7b39ce909caab34ba9ab9eb5eb5d69d360bbd56f5367326f49e48979554`) | `07c52edfee69cc9b1bfadab5ed9a1ec11a4286dc312ef7392f7068256bbe8320` |
 
-The published adapter file holds the same tensors, byte for byte, as the file the measurements were made with
-(sha256 `308a386fa82ca51b37fb48c27d9c7fb43034b0d0807ac013f675d59940ce98b7`); only the string `general.name` in its header
-was changed, from a leftover folder name. A check run with the published file and the command above (61 requests of
-the main set) repeated the stored answers of the pair in 60 of 61 cases; the one that differs has no leak either.
+The published v1.0 file holds the same tensors, byte for byte, as the file the measurements were made with
+(sha256 `9acbaefa45a9556e7b95d53bbfe92586c8113dfd5d3e78d3eb3c25196a6da16c`); only the string `general.name` in its
+header was changed, from a leftover folder name. The same holds for the preview file (measured file
+`308a386fa82ca51b37fb48c27d9c7fb43034b0d0807ac013f675d59940ce98b7`).
 
 The measurements were made at the model card's setting for thinking off (temperature 0.7, top-p 0.8, top-k 20)
-without its presence penalty of 1.5. With the penalty, which is the card's exact preset, the two-seed run gives 95
-answers with a leak of 180 for the unchanged model (89 without the penalty), 34 for the trunk adapter (21) and 7
-for both adapters (6). At temperature 1.0 every variant leaks more; the figures are in the benchmark.
+without its presence penalty of 1.5. With the penalty, which is the card's exact preset, the two-seed run of the
+earlier builds gives 95 answers with a leak of 180 for the unchanged model (89 without the penalty), 34 for the
+preview adapter and 19 for the second build (21 and 18), and 7 and 11 for their pairs with LPFchan's LoRA (6 and
+10). Version 1.0 was not run with the penalty. At temperature 1.0 every variant leaks more; the figures are in the
+benchmark.
 
 **The sampler**: [sampler/README.md](sampler/README.md) says how to patch and build llama.cpp. A request then
 carries `"script_guard": true`.
@@ -146,8 +231,9 @@ carries `"script_guard": true`.
 
 | Part | What it is | Needs |
 |---|---|---|
-| `train/` | the recipe of the trunk adapter: pair builder, training script, setup for a rented GPU, tests | stock llama.cpp for the pairs, one rented GPU for training |
-| `data/train/pairs.jsonl` | the 715 pairs the preview adapter was trained on | nothing |
+| `train/` | the recipe of the trunk adapter: pair builder, the builder for pairs from code requests, training script, setup for a rented GPU, tests | stock llama.cpp for the pairs, one rented GPU for training |
+| `data/train/pairs_v3.jsonl` | the 1,085 pairs of version 1.0 (1,025 trained on, 60 held out) | nothing |
+| `data/train/pairs.jsonl`, `pairs_v2.jsonl` | the 715 pairs of the preview and the 608 of the second build | nothing |
 | `sampler/` | `script_guard`: the rule (`script_guard_core.h`, no llama.cpp dependency), the llama.cpp glue, the patch script, unit tests | a llama.cpp source tree |
 | `tools/make_logit_bias.py` | per-language `logit_bias` files: no patch, no extra file to load, but slow to parse | stock llama.cpp |
 | `tools/fit_head_lora.py` and the other tools | a rank-K LoRA on the output matrix, fitted in closed form from hidden states. It could not be fitted for this model: llama.cpp `db7654fe6` aborts in embeddings mode with this architecture | |
@@ -172,27 +258,35 @@ the texts here mean that checkout. Training itself (`train/train_orpo.py`) and t
 ## Train the adapter
 
 [train/README.md](train/README.md): build pairs locally with llama.cpp, train on one rented GPU, convert to GGUF.
-One run over 715 pairs takes about 11 minutes after the model download.
+The run of version 1.0 over 1,025 pairs took 33 minutes after the model download; the preview's run over 715 pairs
+about 11.
 
 ## Limits
 
-- **Brand names in the preview adapter.** The pairs were built with a rule that treats a capitalised Latin word
-  between two native words as a slip. About 11 of the 715 pairs therefore teach the model to write a brand or an
-  acronym in the script of the answer ("YouTube" → "यूट्यूब", "Tandem" → "تانديم"). The retrained adapter is built
-  from pairs without these cases.
-- **One capability benchmark, and it is a coding one.** See above; the shift of 8.1% of the top tokens is large for
-  a fix of this kind, and one coding benchmark and one tool test do not cover knowledge, mathematics or instruction
-  following.
+- **Code in another language is better, not solved.** See the table above: 6 of 84 answers of the pair on the
+  development code set still hold a translated keyword. The pairs teach "no other script inside code"; they do not
+  teach English identifiers, and a function named in the language of the answer is valid Python and is left alone.
+- **Names in the pair.** The pairs of version 1.0 hold no rewritten brand names (about 11 of the preview's 715
+  pairs did, which is where "YouTube" → "यूट्यूब" came from). Alone the defect is gone on the check that exists;
+  with LPFchan's LoRA Korean answers still put a native spelling first.
+- **No capability benchmark for version 1.0 itself.** HumanEval+ and the tool test were run with the two earlier
+  builds, which share its recipe and most of its pairs. For 1.0 there is the share of changed top tokens (7.5%, as
+  the earlier builds), the code check and the controls. Knowledge, mathematics and instruction following were
+  tested with no build.
 - **The detector built the training data.** A pair was kept only when the corrected answer was clean by the
   benchmark's detector, and the corrections were generated with `script_guard` on. The benchmark's second detector
   and its audit are the checks against this.
-- **Training and evaluation topics overlap in the preview adapter**: 10 of the 60 training requests are on a topic
-  that an evaluation set also has (`train/topic_overlap.py`). The retrained adapter drops these requests.
-- **Kinds of task.** Trained and tested with thinking off, on essays, explanations, letters and short stories of up
-  to about 400 words. Thinking on, long conversations and retrieval contexts are not measured.
+- **Topics of training and evaluation.** The preview trained on 10 requests whose topic an evaluation set also has;
+  the second build and version 1.0 drop them (`train/topic_overlap.py`). The 58 code requests written for version
+  1.0 ask for small programs, as the code controls do: 17 of them are closer than the threshold to a code control
+  by wording. One was dropped; 16 were kept because they ask for a different program. The list is in
+  [train/README.md](train/README.md).
+- **Kinds of task.** Trained and tested with thinking off, on essays, explanations, letters, short stories of up to
+  about 400 words and short programs. Long conversations and retrieval contexts are not measured; thinking on was
+  measured on a small set with the second build only.
 - **One quantisation, one runtime.** UD-IQ4_XS in llama.cpp. Other quantisations, vLLM, SGLang, MLX, LM Studio and
-  Ollama were not tested, and a GGUF with the adapter merged in is not built yet.
-- **Traditional Chinese** is the trunk adapter's weak spot when loaded alone (17 of 36 answers with a leak; unchanged
+  Ollama were not tested, and a GGUF with the adapter merged in is not built.
+- **Traditional Chinese** is the trunk adapter's weak spot when loaded alone (13 of 36 answers with a leak; unchanged
   model 29). LPFchan's LoRA handles it, and together they leave 2 of 36.
 - **`script_guard`** sees scripts, not languages, so it cannot remove an English word from a German sentence. The
   first one or two words of an answer are not guarded. Together with an adapter it can drop a wanted Latin word, and
@@ -203,9 +297,10 @@ The full list, with the measurements behind each point, is under
 
 ## What is next
 
-- adapter v1.0, trained on corrected pairs (no rewriting of brand names) and measured on a sealed test set;
-- a GGUF with the adapter merged in, of the same size as the base file, for LM Studio and Ollama;
-- checks on other quantisations and with thinking on.
+No run is scheduled. Not done for version 1.0 and not planned yet:
+
+- the capability tests, the model card's sampling preset and thinking on (they were run for earlier builds only);
+- other quantisations and runtimes.
 
 ## Credits
 

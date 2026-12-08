@@ -57,10 +57,13 @@ Trunk adapter (the ORPO route of sections 3 and 5), all **[measured here]**:
 
 ## 1. Recommendation
 
-After the runs of section 0 the pick is: the trunk adapter together with LPFchan's LoRA v3.1 on stock llama.cpp
-(263 → 18 answers with a leak of 540, none of the 186 ordinary controls failed, 94 of 96 hard controls passed,
-nothing to build), and `script_guard` on top where the patched build is available (263 → 4) or where no adapter can
-be loaded (89 → 35 of 180 alone). Two later runs are in the README only: Cold-ServeLabs' Ungarbled LoRA on the same
+After the runs of section 0 the pick of the first release (2026-12-07) was: the trunk adapter in its preview build
+together with LPFchan's LoRA v3.1 on stock llama.cpp (263 → 18 answers with a leak of 540, 94 of 96 hard controls
+passed, nothing to build), and `script_guard` on top where the patched build is available (263 → 4) or where no
+adapter can be loaded (89 → 35 of 180 alone). Of the 186 ordinary controls none failed by the check of that
+release, which only looked for expected words; since the code of an answer must also parse, that pair passes 179
+of 186. The current pick is version 1.0 of the trunk adapter with the same LoRA (263 → 21 of 540, 185 of 186
+ordinary controls, 96 of 96 hard controls); the README has the numbers. Two later runs are in the README only: Cold-ServeLabs' Ungarbled LoRA on the same
 sets (120 of 540 alone, 42 with the trunk adapter) and a 60-request tool-calling test (no variant differs from the
 unchanged model). The base model of all runs is UD-IQ4_XS with the n-gram table file in Q8_0; see the README.
 The text below is the plan as it was written before the runs.

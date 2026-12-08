@@ -38,8 +38,10 @@ def main():
     a = ap.parse_args()
 
     with open(a.instructions, encoding="utf8") as f:
-        instructions = json.load(f)["instructions"]
-    train = {(n, "en"): text for n, text in enumerate(instructions)}
+        d = json.load(f)
+    # a second instructions file numbers its entries from "offset" on, as make_pairs.py does
+    instructions = {int(d.get("offset", 0)) + i: text for i, text in enumerate(d["instructions"])}
+    train = {(n, "en"): text for n, text in instructions.items()}
     with open(a.pairs, encoding="utf8") as f:
         for line in f:
             r = json.loads(line)
@@ -82,7 +84,7 @@ def main():
                                       for k, v in sorted(by_eval.items(), key=lambda kv: -kv[1][0])]),
                   f, ensure_ascii=False, indent=1)
     for r in rows:
-        print(f"{r['similarity']:.3f}  n={r['n']:2d} [{r['train_lang']}]  {r['instruction'][:70]:70s}  ~ {r['eval_file']} {r['eval_lang']} {r['eval_id']}")
+        print(f"{r['similarity']:.3f}  n={r['n']:4d} [{r['train_lang']}]  {r['instruction'][:70]:70s}  ~ {r['eval_file']} {r['eval_lang']} {r['eval_id']}")
 
 
 if __name__ == "__main__":

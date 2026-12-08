@@ -106,3 +106,121 @@ def split_holdout(rows, share=0.05, minimum=16):
     k = min(len(prompts) // 2, max(minimum, int(len(prompts) * share)))
     held = set(prompts[:k])
     return ([r for r in rows if (r["lang"], r["n"]) not in held], [r for r in rows if (r["lang"], r["n"]) in held])
+
+
+# ---- dataset checks: what a correction changed, at word level -------------------------------------------------------
+
+_TOK = re.compile(r"\s+|[A-Za-z][A-Za-z0-9]*|[^\W\d_A-Za-z]+|\d+|.", re.S)
+
+
+def tokens(text):
+    """Words, numbers, runs of white space and single other characters; a Latin word and a word of another script
+    that are written together come out as two tokens."""
+    return _TOK.findall(text)
+
+
+def removed(before, after):
+    """The items of `before` that `after` no longer has, each as often as it went missing (lists as multisets)."""
+    left = list(after)
+    out = []
+    for x in before:
+        if x in left:
+            left.remove(x)
+        else:
+            out.append(x)
+    return out
+
+
+def word_hunks(rejected, chosen):
+    """[(r0, r1, c0, c1), ...] over tokens(rejected) and tokens(chosen): the stretches where the corrected answer
+    differs from the answer with the slip. Stretches that differ in white space only are left out."""
+    a, b = tokens(rejected), tokens(chosen)
+    out = []
+    for tag, a0, a1, b0, b1 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if not "".join(a[a0:a1]).strip() and not "".join(b[b0:b1]).strip():
+            continue
+        out.append((a0, a1, b0, b1))
+    return out
+
+
+def outside_edits(rejected, chosen, flagged, slack=2):
+    """The corrections that are not at a slip: [(text before, text after), ...].
+
+    `flagged` are the fragments the detector reported in the answer with the slip (words, or single characters of a
+    foreign script). A stretch counts as "at a slip" when its side in the answer with the slip, widened by `slack`
+    words to the left and to the right, holds one of them: the words next to a replaced word may change with it
+    (an article, an ending), and that is part of the correction. Everything else is an edit the pair should not
+    teach."""
+    a, b = tokens(rejected), tokens(chosen)
+    words = [i for i, t in enumerate(a) if t.strip()]
+    out = []
+    for a0, a1, b0, b1 in word_hunks(rejected, chosen):
+        before = [k for k, i in enumerate(words) if i < a0]
+        after = [k for k, i in enumerate(words) if i >= a1]
+        k = min(slack, len(before))
+        lo = words[len(before) - k] if k else a0
+        k = min(slack, len(after))
+        hi = words[after[k - 1]] + 1 if k else a1
+        window = "".join(a[lo:hi])
+        if not any(f and f in window for f in flagged):
+            out.append(("".join(a[a0:a1]), "".join(b[b0:b1])))
+    return out
+
+
+def _size(text):
+    return sum(1 for ch in text if not ch.isspace())
+
+
+def length_ratio(rejected, chosen):
+    """Characters of the corrected answer divided by characters of the answer with the slip, white space not
+    counted. A little under 1 is normal: a foreign word is often longer than the native one that replaces it."""
+    return _size(chosen) / max(1, _size(rejected))
+
+
+def largest_drop(rejected, chosen):
+    """(characters lost, text before, text after) for the stretch that lost most characters, white space not
+    counted; (0, "", "") when no stretch got shorter. A correction that deletes a sentence, or a run of foreign
+    words together with what they said, shows here; a word replaced by a shorter word does not."""
+    a, b = tokens(rejected), tokens(chosen)
+    best = (0, "", "")
+    for a0, a1, b0, b1 in word_hunks(rejected, chosen):
+        x, y = "".join(a[a0:a1]), "".join(b[b0:b1])
+        if _size(x) - _size(y) > best[0]:
+            best = (_size(x) - _size(y), x, y)
+    return best
+
+
+_LATIN_LETTER = re.compile(r"[A-Za-z]")
+_GLOSS = re.compile(r"^\s*[(（]\s*[A-Za-z][A-Za-z0-9 ,./&'-]*[)）]?\s*$")
+EDIT_CLASSES = ["capitalised Latin word replaced", "lower-case Latin word replaced", "Latin gloss removed",
+                "similar spelling", "different word", "words removed", "words added", "punctuation or digits"]
+
+
+def edit_class(before, after, latin_native):
+    """What kind of change one stretch is, for the changes that are not at a slip the detector reported.
+
+    latin_native: the language is written in Latin script. There a foreign word cannot be told from a native one
+    by its letters, so an English word replaced by a native one lands in "different word" together with real
+    rewrites; in the other languages it is "... Latin word replaced".
+      capitalised Latin word replaced   may be a name written in the script of the answer: read these by hand
+      Latin gloss removed               "(Inflation)" after the native term was deleted (languages not written in
+                                        Latin script only): not a slip where the detector excuses a word in brackets
+      similar spelling                  at least half of the characters stay: a misspelt or glued native word
+                                        repaired, an ending changed
+      different word                    fewer than half of the characters stay
+    """
+    b, a = before.strip(), after.strip()
+    if not b:
+        return "words added"
+    if not a:
+        return "Latin gloss removed" if not latin_native and _GLOSS.match(b) else "words removed"
+    if not any(ch.isalpha() for ch in b + a):
+        return "punctuation or digits"
+    if not latin_native and _LATIN_LETTER.search(b) and not _LATIN_LETTER.search(a):
+        first = _LATIN_LETTER.search(b).group(0)
+        return "capitalised Latin word replaced" if first.isupper() else "lower-case Latin word replaced"
+    same = difflib.SequenceMatcher(None, b.lower(), a.lower(), autojunk=False).ratio()
+    return "similar spelling" if same >= 0.5 else "different word"
+
