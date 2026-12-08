@@ -266,6 +266,14 @@ about 11.
 - **Code in another language is better, not solved.** See the table above: 6 of 84 answers of the pair on the
   development code set still hold a translated keyword. The pairs teach "no other script inside code"; they do not
   teach English identifiers, and a function named in the language of the answer is valid Python and is left alone.
+- **The pair is better on average, not in every case.** The numbers above are averages over 15 languages, text
+  prompts and one quantisation. In Simplified Chinese the pair shows no gain over the trunk adapter alone on the
+  main set (2 of 36 alone, 2 with LPFchan's LoRA v3.1, 4 with v3.2). A user reports the opposite order for a
+  Chinese question about an image on another quantisation: the trunk adapter alone leaked least, the pair more,
+  LPFchan's LoRA alone most
+  ([discussion](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA/discussions/1)). Prompts with
+  images, other quantisations and many languages are not measured here. If the pair is worse on your case, use the
+  trunk adapter alone, and a report is welcome.
 - **Names in the pair.** The pairs of version 1.0 hold no rewritten brand names (about 11 of the preview's 715
   pairs did, which is where "YouTube" → "यूट्यूब" came from). Alone the defect is gone on the check that exists;
   with LPFchan's LoRA Korean answers still put a native spelling first.
