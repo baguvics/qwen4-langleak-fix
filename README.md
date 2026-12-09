@@ -1,52 +1,48 @@
 # qwen4-langleak-fix: fixes for the language leaks of Qwen4-35B-A3B in llama.cpp
 
-Qwen4-35B-A3B sometimes drops a Chinese character or an English word into an answer written in another language, or
-glues a foreign word onto a native one ([QwenLM/Qwen4#15](https://github.com/QwenLM/Qwen4/issues/15)). Two small
-LoRA files, loaded into a stock llama.cpp, remove most of it.
+Qwen4-35B-A3B sometimes puts Chinese characters or English words into an answer written in another language
+([QwenLM/Qwen4#15](https://github.com/QwenLM/Qwen4/issues/15)). A German answer of the unchanged model:
 
-**Download**
+> Die Atmosphäre enthält viele kleine Moleküle,主要是 Stickstoff und Sauerstoff.
 
-- `Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf`, the trunk adapter made here (version 1.0), from
-  [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA);
-- `qwen4-35b-a3b-multilingual-fix.gguf`, LPFchan's LoRA, from
-  [LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA).
-  Every number on this page was measured with its version 3.1 (sha256 `07c52edf…8320`, full hash
-  [below](#files-and-settings)) unless the sentence says v3.2. Version 3.2 came out on 2026-12-08 under the same
-  file name; by its changelog only the part for Traditional Chinese changed. On the main set it cannot be told
-  from v3.1, alone or with this adapter (numbers under [The measurements in short](#the-measurements-in-short)).
+Two small adapter files, loaded into an unpatched llama.cpp, remove most of it.
 
-**Run** (llama.cpp `db7654fe6` or later, no patch):
+## Quick start
 
-```
-llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --jinja --lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf,qwen4-35b-a3b-multilingual-fix.gguf
-```
+1. Download two files:
+   - `Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf` (44 MB), the adapter made here:
+     [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA)
+   - `qwen4-35b-a3b-multilingual-fix.gguf`, LPFchan's LoRA:
+     [LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA)
+2. Start llama.cpp (build 13015, commit `db7654fe6`, or later; the first release with downloads is b13016; no patch) with both files, separated by a comma:
+   ```
+   llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --jinja --lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf,qwen4-35b-a3b-multilingual-fix.gguf
+   ```
+3. Check: `GET /lora-adapters` on the running server lists both files at scale 1.0.
 
-The second file of the command is LPFchan's LoRA. Since 2026-12-08 a download of it gives its version 3.2: with it
-this pair leaves 22 of 540 answers with a leak on the main set and passes 185 of 186 controls (with v3.1, as
-everywhere here unless the sentence says v3.2: 21 and 185).
-
-The numbers were measured with the n-gram table file of the Q8_0 quantisation standing in, under that name, for
-the second file of UD-IQ4_XS ([the two download steps](https://github.com/baguvics/langleak-bench/blob/main/results/qwen4-35b-a3b/README.md#results)). With the table file that
-UD-IQ4_XS ships nothing was measured.
-
-**Mac (MLX):** a community build with both adapters merged into an MLX quant exists:
-[Lemmy45/Qwen4-35B-A3B-langleak-mlfix-oQ8e-mtp](https://huggingface.co/Lemmy45/Qwen4-35B-A3B-langleak-mlfix-oQ8e-mtp).
-Its author calls it an experimental stopgap: the adapters are rounded into an existing quant, so the trunk part
-survives only partly. Not measured here.
-
-**What changes**: answers with a leak (15 languages, thinking off). The sealed test set is 90 prompts that no fix
-was tuned on, three seeds, scored once (the second of the two sealed sets of the benchmark; version 1.0 was not
-run on the first); the main set is 90 other prompts, six seeds.
+Answers with a leak (15 languages, thinking off, langleak-bench 0.1.0). The sealed test set is 90 prompts that no
+fix was tuned on, three seeds, scored once; the main set is 90 other prompts, six seeds:
 
 | Loaded | Sealed test set, of 270 | Main set, of 540 |
 |---|---:|---:|
 | nothing (unchanged model) | 123 (45.6%) | 263 (48.7%) |
-| LPFchan's LoRA v3.1 | 68 (25.2%) | 134 (24.8%) |
-| trunk adapter v1.0 | 34 (12.6%) | 75 (13.9%) |
+| LPFchan's LoRA alone | 68 (25.2%) | 134 (24.8%) |
+| this adapter alone | 34 (12.6%) | 75 (13.9%) |
 | **both** | **18 (6.7%)** | **21 (3.9%)** |
-| both, with the `script_guard` sampler (patched build) | 4 (1.5%) | not run |
 
-**Before you use it**
+These numbers were made with LPFchan's LoRA v3.1, with a download of the model from 2026-12-04 and with the n-gram
+table file of the Q8_0 quantisation instead of the one UD-IQ4_XS ships. A download today gives LPFchan's v3.2,
+which measures the same on the main set. [What exactly was measured](#files-and-settings)
+
+**Tested:** llama.cpp, one quantisation (Unsloth UD-IQ4_XS), text prompts, 15 languages, thinking off.
+**Not tested:** LM Studio, Ollama, vLLM, MLX, other quantisations, prompts with images. No merged GGUF is built.
+Mac: a community MLX build exists, not measured here ([link and remarks](#files-and-settings)).
+
+**Before you rely on it:** leaks become rare, not zero · code asked for in another language can still break, so
+run it · Korean answers of the pair may respell names · generation is several percent slower · if the pair is
+worse on your case, load this adapter alone. [Known defects](#known-defects) · [All limits](#limits)
+
+## Known defects
 
 - **Version 1.0 does not leak less than the preview adapter of 2026-12-07.** On the main set, the only set both were
   run on, the preview pair left 18 of 540 and this pair leaves 21; alone 67 and 75. Neither difference is
@@ -65,9 +61,6 @@ run on the first); the main set is 90 other prompts, six seeds.
 - **Not measured with version 1.0:** the coding benchmark, the tool-calling test, the model card's exact sampling
   preset, thinking on, and the reading by a native speaker. Those were run with the two earlier builds of the
   adapter and are reported as such [below](#three-builds-of-the-adapter).
-
-The rest of this page: what the repository holds, the measurements in more detail, the three builds of the adapter,
-the files and their hashes, the sampler, the training recipe and the limits.
 
 ## What is here
 
@@ -208,8 +201,29 @@ How to read it:
 
 ## Files and settings
 
-The command is at the top of this page. Several adapters go into one `--lora`, separated by commas. `GET /lora-adapters` on the running server lists what
+The command is in the [quick start](#quick-start). Several adapters go into one `--lora`, separated by commas. `GET /lora-adapters` on the running server lists what
 was loaded and at which scale.
+
+**The base model file.** The runs used revision `85a51187d937` of 2026-12-04 of
+[unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF); its first file was replaced there
+on 2026-12-07. The hashes and the download steps are on the
+[benchmark page](https://github.com/baguvics/langleak-bench/blob/main/results/qwen4-35b-a3b/README.md#results).
+
+**What the numbers were made with.** The second file of the command is LPFchan's LoRA. Every number on this page was
+measured with its version 3.1 (sha256 `07c52edf…8320`, full hash in the table below) unless the sentence says v3.2.
+Version 3.2 came out on 2026-12-08 under the same file name; by its changelog only the part for Traditional Chinese
+changed. With it this pair leaves 22 of 540 answers with a leak on the main set and passes 185 of 186 controls (with
+v3.1: 21 and 185); alone or with this adapter it cannot be told from v3.1 (numbers under
+[The measurements in short](#the-measurements-in-short)).
+
+The numbers were measured with the n-gram table file of the Q8_0 quantisation standing in, under that name, for
+the second file of UD-IQ4_XS ([the two download steps](https://github.com/baguvics/langleak-bench/blob/main/results/qwen4-35b-a3b/README.md#results)). With the table file that
+UD-IQ4_XS ships nothing was measured.
+
+**Mac (MLX):** a community build with both adapters merged into an MLX quant exists:
+[Lemmy45/Qwen4-35B-A3B-langleak-mlfix-oQ8e-mtp](https://huggingface.co/Lemmy45/Qwen4-35B-A3B-langleak-mlfix-oQ8e-mtp).
+Its author calls it an experimental stopgap: the adapters are rounded into an existing quant, so the trunk part
+survives only partly. Not measured here.
 
 | File | From | sha256 |
 |---|---|---|
