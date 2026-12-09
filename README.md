@@ -29,6 +29,11 @@ The numbers were measured with the n-gram table file of the Q8_0 quantisation st
 the second file of UD-IQ4_XS ([the two download steps](https://github.com/baguvics/langleak-bench/blob/main/results/qwen4-35b-a3b/README.md#results)). With the table file that
 UD-IQ4_XS ships nothing was measured.
 
+**Mac (MLX):** a community build with both adapters merged into an MLX quant exists:
+[Lemmy45/Qwen4-35B-A3B-langleak-mlfix-oQ8e-mtp](https://huggingface.co/Lemmy45/Qwen4-35B-A3B-langleak-mlfix-oQ8e-mtp).
+Its author calls it an experimental stopgap: the adapters are rounded into an existing quant, so the trunk part
+survives only partly. Not measured here.
+
 **What changes**: answers with a leak (15 languages, thinking off). The sealed test set is 90 prompts that no fix
 was tuned on, three seeds, scored once (the second of the two sealed sets of the benchmark; version 1.0 was not
 run on the first); the main set is 90 other prompts, six seeds.
