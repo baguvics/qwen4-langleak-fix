@@ -5,20 +5,21 @@ Qwen4-35B-A3B sometimes puts Chinese characters or English words into an answer 
 
 > Die Atmosphäre enthält viele kleine Moleküle,主要是 Stickstoff und Sauerstoff.
 
-Two small adapter files, loaded into an unpatched llama.cpp, remove most of it.
+A small adapter file, loaded into an unpatched llama.cpp, removes most of it; together with LPFchan's LoRA even more.
 
 ## Quick start
 
-1. Download two files:
-   - `Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf` (44 MB), the adapter made here:
-     [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA)
-   - `qwen4-35b-a3b-multilingual-fix.gguf`, LPFchan's LoRA:
-     [LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA)
-2. Start llama.cpp (build 13015, commit `db7654fe6`, or later; the first release with downloads is b13016; no patch) with both files, separated by a comma:
+1. Download `Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf` (44 MB), the adapter made here:
+   [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA)
+2. Start llama.cpp (build 13015, commit `db7654fe6`, or later; the first release with downloads is b13016; no patch) with it:
    ```
-   llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --jinja --lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf,qwen4-35b-a3b-multilingual-fix.gguf
+   llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --jinja --lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf
    ```
-3. Check: `GET /lora-adapters` on the running server lists both files at scale 1.0.
+3. Check: `GET /lora-adapters` on the running server lists the file at scale 1.0.
+4. Optional: add LPFchan's LoRA (`qwen4-35b-a3b-multilingual-fix.gguf` from
+   [LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA))
+   after a comma: `--lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf,qwen4-35b-a3b-multilingual-fix.gguf`.
+   The two touch different weights and stack; the pair leaks least in the table below.
 
 Answers with a leak (15 languages, thinking off, langleak-bench 0.1.0). The sealed test set is 90 prompts that no
 fix was tuned on, three seeds, scored once; the main set is 90 other prompts, six seeds:
@@ -35,12 +36,41 @@ table file of the Q8_0 quantisation instead of the one UD-IQ4_XS ships. A downlo
 which measures the same on the main set. [What exactly was measured](#files-and-settings)
 
 **Tested:** llama.cpp, one quantisation (Unsloth UD-IQ4_XS), text prompts, 15 languages, thinking off.
-**Not tested:** LM Studio, Ollama, vLLM, MLX, other quantisations, prompts with images. No merged GGUF is built.
+**Not tested:** LM Studio, Ollama, vLLM, MLX, other quantisations, prompts with images. For programs without
+`--lora` there is a [merged build and a merge script](#without-lora-support-a-merged-file).
 Mac: a community MLX build exists, not measured here ([link and remarks](#files-and-settings)).
 
 **Before you rely on it:** leaks become rare, not zero · code asked for in another language can still break, so
 run it · Korean answers of the pair may respell names · generation is several percent slower · if the pair is
 worse on your case, load this adapter alone. [Known defects](#known-defects) · [All limits](#limits)
+
+## Without LoRA support: a merged file
+
+LM Studio, Ollama and Strata cannot load an adapter at run time, so the adapter has to be baked into the weights.
+Only this adapter is merged here; LPFchan's LoRA is not part of the merged files.
+
+**Ready-made**, for Unsloth's UD-IQ4_XS:
+[Baguvics/Qwen4-35B-A3B-langleak-fix-GGUF](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-GGUF).
+`F16/` is for llama.cpp, LM Studio and Ollama; `Q8_0/` is for Strata. The page has the measurements.
+
+**Your own model file** (any quantisation of Qwen4-35B-A3B in GGUF):
+
+```
+pip install gguf numpy
+python tools/merge_gguf.py --base your-model-00001-of-00002.gguf \
+  --lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf \
+  --out merged/your-model-langleak-00001-of-00002.gguf
+```
+
+- Name `--out` like the input; the other files of a split model are linked (or copied) next to it.
+- The touched tensors are stored in F16, which keeps the whole change (about 1.5 GB more). Strata reads these
+  weights only in quantised types: add `--type q8_0` for it, which keeps most of the change, not all.
+- `--dry-run` lists what would change and writes nothing. The merge itself takes several minutes on a CPU and
+  needs room for one more copy of the first file.
+- Keep the result on an SSD: from a hard disk it ran about 12 times slower in our test.
+- Check it by its effect, not by comparing answers word for word (storing the tensors in F16 alone changes some
+  answers): `uvx langleak-bench --base-url ... --tier ranked --name merged` against the merged file, and the same
+  with another `--name` against the original.
 
 ## Known defects
 
@@ -312,7 +342,7 @@ about 11.
   about 400 words and short programs. Long conversations and retrieval contexts are not measured; thinking on was
   measured on a small set with the second build only.
 - **One quantisation, one runtime.** UD-IQ4_XS in llama.cpp. Other quantisations, vLLM, SGLang, MLX, LM Studio and
-  Ollama were not tested, and a GGUF with the adapter merged in is not built.
+  Ollama were not tested; the merged GGUF build was measured in llama.cpp and Strata only.
 - **Traditional Chinese** is the trunk adapter's weak spot when loaded alone (13 of 36 answers with a leak; unchanged
   model 29). LPFchan's LoRA handles it, and together they leave 2 of 36.
 - **`script_guard`** sees scripts, not languages, so it cannot remove an English word from a German sentence. The
