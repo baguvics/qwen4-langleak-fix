@@ -1,8 +1,23 @@
 cff-version: 1.2.0
-message: "If you use the adapter, the training recipe or the sampler, please cite this repository."
+message: "If you use the adapter, the training recipe or the sampler, please cite this repository; for the measurements, cite langleak-bench (see references)."
 title: "qwen4-langleak-fix: a trunk adapter and a sampler against language leaks of Qwen4-35B-A3B"
 type: software
 authors:
   - name: "baguvics"
 license: Apache-2.0
 repository-code: "https://github.com/baguvics/qwen4-langleak-fix"
+keywords:
+  - Qwen4
+  - LoRA
+  - llama.cpp
+  - multilingual
+  - language confusion
+  - code-switching
+references:
+  - type: software
+    title: "langleak-bench: a benchmark for language leaks in the answers of multilingual language models"
+    authors:
+      - name: "baguvics"
+    doi: 10.5281/zenodo.25027455
+    repository-code: "https://github.com/baguvics/langleak-bench"
+    url: "https://baguvics.github.io/langleak-bench/"

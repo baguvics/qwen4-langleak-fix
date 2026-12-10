@@ -7,6 +7,16 @@ Qwen4-35B-A3B sometimes puts Chinese characters or English words into an answer 
 
 A small adapter file, loaded into an unpatched llama.cpp, removes most of it; together with LPFchan's LoRA even more.
 
+Every leak count here is measured with [langleak-bench](https://github.com/baguvics/langleak-bench)
+(DOI [10.5281/zenodo.25027455](https://doi.org/10.5281/zenodo.25027455)), a benchmark by the same author. How Qwen4 compares
+with other models, and this fix with the other public ones: the [leaderboard](https://baguvics.github.io/langleak-bench/).
+
+**Part of langleak:** [benchmark](https://github.com/baguvics/langleak-bench) ·
+[`uvx langleak-bench`](https://pypi.org/project/langleak-bench/) ·
+[leaderboard](https://baguvics.github.io/langleak-bench/) ·
+[adapter](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA) ·
+[merged GGUF](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-GGUF)
+
 ## Quick start
 
 1. Download `Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf` (44 MB), the adapter made here:
@@ -35,7 +45,7 @@ These numbers were made with LPFchan's LoRA v3.1, with a download of the model f
 table file of the Q8_0 quantisation instead of the one UD-IQ4_XS ships. A download today gives LPFchan's v3.2,
 which measures the same on the main set. [What exactly was measured](#files-and-settings)
 
-**Tested:** llama.cpp, one quantisation (Unsloth UD-IQ4_XS), text prompts, 15 languages, thinking off.
+**Tested:** llama.cpp, one quantisation (Unsloth UD-IQ4_XS), text prompts, 15 languages, thinking off. The merged build was measured in llama.cpp and Strata.
 **Not tested:** LM Studio, Ollama, vLLM, MLX, other quantisations, prompts with images. For programs without
 `--lora` there is a [merged build and a merge script](#without-lora-support-a-merged-file).
 Mac: a community MLX build exists, not measured here ([link and remarks](#files-and-settings)).
@@ -91,6 +101,50 @@ python tools/merge_gguf.py --base your-model-00001-of-00002.gguf \
 - **Not measured with version 1.0:** the coding benchmark, the tool-calling test, the model card's exact sampling
   preset, thinking on, and the reading by a native speaker. Those were run with the two earlier builds of the
   adapter and are reported as such [below](#three-builds-of-the-adapter).
+
+## FAQ
+
+Numbers in this section are from the [leaderboard](https://baguvics.github.io/langleak-bench/) (langleak-bench
+ranked tier: 180 answers in 15 languages, two seeds, thinking off, Unsloth UD-IQ4_XS unless a quant is named, as
+of 2026-12-10). The other tables of this page are the six-seed runs scored with the rules of 0.1.0, so their
+counts differ slightly. The adapter was picked on this prompt set, which flatters it; the sealed test set in
+the [quick start](#quick-start) is the number to trust (34 of 270 alone, 18 of 270 with LPFchan's LoRA).
+
+### How do I stop Qwen4 putting Chinese characters or English words into its answers in llama.cpp?
+
+Load the 44 MB adapter with `--lora` (see the [quick start](#quick-start)). The unchanged model has 89 answers with
+a leak of 180; with this adapter alone 32, together with LPFchan's optional LoRA 7. Rare, not zero.
+
+### How do I fix it in LM Studio or Ollama?
+
+They cannot load an adapter at run time, so use the `F16/` build of
+[Baguvics/Qwen4-35B-A3B-langleak-fix-GGUF](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-GGUF). In
+llama.cpp that file leaves 27 of 180; LM Studio and Ollama themselves were not tested.
+
+### How do I fix it in Strata?
+
+Use the `Q8_0/` build of the same repository: 35 of 180, against 94 for the unchanged model on Strata.
+
+### Is it my quantization? Should I use Q8 instead of Q4?
+
+A bigger quant does not remove it: Q8_0 has 83 of 180 and the official BF16 weights 84 (another llama.cpp build),
+against 89 for UD-IQ4_XS.
+
+### Can I fix it with sampling settings or by switching off MTP or DFlash?
+
+No. Standard sampling gives the same 89 of 180, and over six seeds (540 answers) no drafter, MTP and DFlash2 give
+250, 265 and 247, no significant difference.
+
+### Do I need LPFchan's LoRA too?
+
+It is optional. [LPFchan's LoRA](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA) changes other
+weights than this adapter, so they stack; the pair leaves 7 of 180. If the pair is worse on your prompts, load this
+adapter alone.
+
+### How do I check that it works on my setup?
+
+Run [langleak-bench](https://github.com/baguvics/langleak-bench) against your server, once with the fix and once
+without: `uvx langleak-bench --base-url http://127.0.0.1:8080 --tier ranked --name with-fix`.
 
 ## What is here
 
@@ -372,4 +426,5 @@ No run is scheduled. Not done for version 1.0 and not planned yet:
 
 ## Licence and citation
 
-Apache-2.0, see [LICENSE](LICENSE). To cite: [CITATION.cff](CITATION.cff). Sources: [references.bib](references.bib).
+Apache-2.0, see [LICENSE](LICENSE). To cite: [CITATION.cff](CITATION.cff); for the measurements, cite the
+benchmark: DOI [10.5281/zenodo.25027455](https://doi.org/10.5281/zenodo.25027455). Sources: [references.bib](references.bib).
