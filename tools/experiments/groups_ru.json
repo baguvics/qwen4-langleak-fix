@@ -1,0 +1,35 @@
+{
+ "about": "Russian head (Russian + English): one detector column, fitted on Russian Wikipedia passages only (the 'ru' edition of the cyrl group, via 'from' and 'langs'). Every other language is a control, so the edit stays silent on Ukrainian, Bulgarian, English, Chinese, code and the rest. Tiers for users who write Russian with English terms: foreign scripts and glued Latin pieces strong, letters of the other Cyrillic languages (і ї є ґ ў, Serbian and Kazakh letters) strong, space-prefixed English words mild so that terms, names and code survive. Acronyms and tokens with digits are never touched. Sweep the Latin tiers with --scale and the focus set (langleak-bench eval/prompts_focus_ru.json) before any use.",
+ "groups": {
+  "ru": {"from": "cyrl", "langs": ["ru"], "native": ["cyrillic"], "han": "leak", "latin": "penalise",
+         "foreign_letters": "іїєґўђјљњћџқғүұһәөңі"}
+ },
+ "controls": {
+  "ctrl_cyrl_other": {"from": "cyrl", "langs": ["uk", "bg", "sr", "be", "kk"]},
+  "ctrl_greek": {"from": "greek"},
+  "ctrl_arab": {"from": "arab"},
+  "ctrl_hebr": {"from": "hebr"},
+  "ctrl_deva": {"from": "deva"},
+  "ctrl_thai": {"from": "thai"},
+  "ctrl_hang": {"from": "hang"},
+  "ctrl_ja": {"from": "ja"},
+  "ctrl_zh_hant": {"from": "zh_hant"},
+  "ctrl_latn": {"from": "latn"},
+  "ctrl_en": {},
+  "ctrl_zh": {},
+  "ctrl_code": {}
+ },
+ "tiers": {
+  "about": "Logit change per unit of detector activation (1.0 = typical Russian prose after calibration).",
+  "foreign_han": -6.0,
+  "foreign_script": -5.0,
+  "foreign_partial_utf8": -5.0,
+  "foreign_letters": -4.0,
+  "latin_glue_lower": -5.0,
+  "latin_glue_other": -1.5,
+  "latin_space_lower": -1.0,
+  "latin_space_other": -0.3,
+  "latin_accented": -3.0,
+  "latin_soft_factor": 0.6
+ }
+}

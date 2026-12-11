@@ -40,8 +40,37 @@ import lfcore  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+_COMMON = {}
+
+
+def common_english(tiers):
+    """The `latin_cap_common_top` most frequent English words of the frequency list named by
+    `latin_cap_common_list` (one "word count" per line, most frequent first). Empty when the tier is not set."""
+    path, top = tiers.get("latin_cap_common_list"), int(tiers.get("latin_cap_common_top", 5000))
+    if not path or not tiers.get("latin_cap_common_factor"):
+        return frozenset()
+    if (path, top) not in _COMMON:
+        words = []
+        full = os.path.expanduser(path)
+        if not os.path.isabs(full):
+            full = os.path.join(os.path.dirname(HERE), full)   # relative to the repository root
+        if not os.path.exists(full):
+            raise SystemExit(f"{full}: missing. Download en_50k.txt of hermitdave/FrequencyWords (content/2018/en, "
+                             "CC BY-SA 4.0) to that place; it decides which capitalised pieces count as common words")
+        with open(full, encoding="utf-8") as f:
+            for line in f:
+                w = line.split()[0] if line.strip() else ""
+                if w.isascii() and w.isalpha():
+                    words.append(w.lower())
+                if len(words) >= top:
+                    break
+        _COMMON[(path, top)] = frozenset(words)
+    return _COMMON[(path, top)]
+
+
 def mask_column(spec, tiers, infos, raws, types):
     native = set(spec["native"])
+    foreign_letters = set(spec.get("foreign_letters", ""))   # letters of a sibling language in the same script
     policy = spec.get("latin", "penalise")
     soft = tiers["latin_soft_factor"] if policy == "penalise_soft" else 1.0
     col = np.zeros(len(infos), dtype=np.float32)
@@ -60,9 +89,35 @@ def mask_column(spec, tiers, infos, raws, types):
         han_bad = "han" in sc and ("han" not in native or any(
             lfcore.script_of(c) == "han" and lfcore.han_is_leak(c, spec["han"]) for c in text))
         if han_bad:
-            col[i] = tiers["foreign_han"]
+            col[i] = spec.get("foreign_han", tiers["foreign_han"])   # a column may carry its own Han tier
+        elif "han" in sc and spec.get("han_bonus"):
+            # a column that only gives back: the other columns' small readings on Chinese add up to a Han penalty
+            col[i] = spec["han_bonus"]
+            if "han_bonus_simplified" in spec and any(
+                    lfcore.script_of(c) == "han" and lfcore.han_is_leak(c, "big5") for c in text):
+                # a Simplified-only form gets less back, or it leaks into Traditional Chinese text
+                col[i] = spec["han_bonus_simplified"]
         elif sc - native - {"latin"}:
             col[i] = tiers["foreign_script"]
+        elif foreign_letters and any(c in foreign_letters for c in text.lower()):
+            col[i] = tiers.get("foreign_letters", tiers["foreign_script"])
+        elif "latin" in sc and policy == "free" and spec.get("latin_bonus") and not info["has_digit"]:
+            # a Latin-script column gives back what the summed small readings of the other columns take from its own
+            # word pieces (sized from the measured sum per class, see groups_latinhan.json)
+            body = text.strip()
+            letters = "".join(c for c in body if c.isalpha())
+            bonus = spec["latin_bonus"]
+            if not letters:
+                continue
+            if not body.isascii():
+                col[i] = bonus.get("accented", 0.0)
+            elif (not info["glue_latin"] and not letters.islower() and letters == body and len(letters) >= 4
+                  and letters.lower() in common_english(tiers)):
+                col[i] = bonus.get("cap_common", 0.0)
+            elif info["glue_latin"] and letters[0].islower():
+                col[i] = bonus.get("glue_lower", 0.0)
+            elif not info["glue_latin"] and letters.islower():
+                col[i] = bonus.get("space_lower", 0.0)
         elif "latin" in sc and policy != "free" and not info["has_digit"]:
             body = text.strip()
             letters = "".join(c for c in body if c.isalpha())
@@ -70,8 +125,20 @@ def mask_column(spec, tiers, infos, raws, types):
                 continue
             if not body.isascii():
                 col[i] = tiers["latin_accented"] * soft
-            elif len(letters) > 1 and letters.isupper():
-                continue                                    # acronyms: API, GPU, USB
+            elif (tiers.get("camel_min_letters") and not info["glue_latin"] and letters == body
+                  and letters[0].islower() and not letters.islower() and len(letters) >= tiers["camel_min_letters"]
+                  and body not in tiers.get("camel_exempt", ())):
+                # a code identifier after a space (" newInstance", " getElementById"): a word, not a name; the
+                # short ones (iPhone, macOS, kWh, pH) stay in the names tier
+                col[i] = tiers["latin_space_lower"] * soft
+            elif (not info["glue_latin"] and not letters.islower() and letters == body and len(letters) >= 4
+                  and letters.lower() in common_english(tiers)):
+                # a capitalised or all-caps common English word ("Museum", "Because", "MUSEUM"): a list tells it
+                # from a name or brand ("Samsung"), which keeps latin_space_other
+                col[i] = tiers["latin_space_lower"] * tiers["latin_cap_common_factor"] * soft
+            elif len(letters) > 1 and letters.isupper() and not (info["glue_latin"] and len(letters) >= 5):
+                continue                                    # acronyms: API, GPU, USB; a long all-caps piece glued
+                                                            # into a word (κοIMPLIEDε) is not one
             elif info["glue_latin"]:
                 col[i] = (tiers["latin_glue_lower"] if letters[0].islower() else tiers["latin_glue_other"]) * soft
             else:
@@ -79,7 +146,7 @@ def mask_column(spec, tiers, infos, raws, types):
     return col
 
 
-def fit_detectors(X, labels, names, n_groups, lam, ctrl_weight):
+def fit_detectors(X, labels, names, n_groups, lam, ctrl_weight, neg_weight=0.0, irls=0):
     """X [n, d] float32; labels [n] index into names (groups first, then controls). Returns A [n_groups, d]."""
     d = X.shape[1]
     w = np.zeros(len(labels), dtype=np.float64)
@@ -94,8 +161,25 @@ def fit_detectors(X, labels, names, n_groups, lam, ctrl_weight):
     for j in range(n_groups):
         T[labels == j, j] = 1.0
     R = (Xw.T @ T).astype(np.float64)
-    G[np.diag_indices(d)] += lam * np.trace(G) / d
-    return np.linalg.solve(G, R).T.astype(np.float32)
+    reg = lam * np.trace(G) / d
+    G[np.diag_indices(d)] += reg
+    A = np.linalg.solve(G, R).T.astype(np.float32)
+    if not neg_weight or not irls:
+        return A
+    # A LoRA is linear: a negative reading on another language turns every penalty into a bonus. Asymmetric
+    # loss: states of other groups whose reading is below zero get (1 + neg_weight) times their weight, refitted
+    # per group (iteratively reweighted least squares) so the negative tail shrinks toward zero.
+    for j in range(n_groups):
+        off = labels != j
+        for _ in range(irls):
+            act = X @ A[j]
+            wj = w.copy()
+            wj[off & (act < 0)] *= 1.0 + neg_weight
+            Xj = X * wj[:, None].astype(np.float32)
+            Gj = (X.T @ Xj).astype(np.float64)
+            Gj[np.diag_indices(d)] += reg
+            A[j] = np.linalg.solve(Gj, (Xj.T @ T[:, j]).astype(np.float64)).astype(np.float32)
+    return A
 
 
 def calibrate(A, Xh, lh, names, n_groups):
@@ -104,7 +188,7 @@ def calibrate(A, Xh, lh, names, n_groups):
     for j in range(n_groups):
         own = act[lh == j, j]
         if own.size == 0:
-            report.append((names[j], None, None, None, None))
+            report.append((names[j], None, None, None, None, None))
             continue
         gain = 1.0 / max(1e-6, float(np.median(own)))
         A[j] *= gain
@@ -116,7 +200,8 @@ def calibrate(A, Xh, lh, names, n_groups):
             p95 = float(np.percentile(act[lh == k, j] * gain, 95))
             if p95 > worst:
                 worst, worst_name = p95, names[k]
-        report.append((names[j], gain, float(np.percentile(own, 10)), worst, worst_name))
+        neg = min(float(np.percentile(act[lh == k, j] * gain, 1)) for k in range(len(names)) if k != j and (lh == k).any())
+        report.append((names[j], gain, float(np.percentile(own, 10)), worst, worst_name, neg))
     return A, report
 
 
@@ -140,16 +225,21 @@ def write_lora(path, A, B, description, cfg):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--hidden", default=os.path.join(lfcore.ROOT, "data", "hidden"))
+    ap.add_argument("--groups", default=os.path.join(HERE, "groups.json"),
+                    help="groups and tiers; tools/groups_ru.json is the Russian head (Russian + English)")
     ap.add_argument("--out", default=os.path.join(lfcore.ROOT, "data", "head_lora.gguf"))
     ap.add_argument("--lam", type=float, default=0.01, help="ridge penalty relative to the mean eigenvalue")
     ap.add_argument("--ctrl-weight", type=float, default=6.0)
+    ap.add_argument("--neg-weight", type=float, default=0.0,
+                    help="extra weight on other groups' states that read below zero (0 = plain ridge)")
+    ap.add_argument("--irls", type=int, default=3, help="reweighting rounds when --neg-weight is set")
     ap.add_argument("--scale", type=float, default=1.0, help="multiply every tier")
     ap.add_argument("--glue", type=float, help="override the latin_glue_lower tier")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--local")
     a = ap.parse_args()
     cfg = lfcore.load_local(a.local)
-    with open(os.path.join(HERE, "groups.json"), encoding="utf8") as f:
+    with open(a.groups, encoding="utf8") as f:
         G = json.load(f)
     tiers = {k: (v * a.scale if isinstance(v, (int, float)) and k != "latin_soft_factor" else v) for k, v in G["tiers"].items()}
     if a.glue is not None:
@@ -173,28 +263,42 @@ def main():
     else:
         def load(split):
             Xs, ls = [], []
+            specs = dict(G["groups"], **G["controls"])
             for j, n in enumerate(names):
-                for p in glob.glob(os.path.join(a.hidden, f"{n}.{split}.npz")):
-                    H = np.load(p)["H"].astype(np.float32)
-                    Xs.append(H)
-                    ls.append(np.full(len(H), j))
+                spec = specs[n]
+                # "from": the states of another group's file; "langs": only these language editions (needs L)
+                srcs = spec.get("from", n)
+                for p in [q for src in ([srcs] if isinstance(srcs, str) else srcs)
+                          for q in glob.glob(os.path.join(a.hidden, f"{src}.{split}.npz"))]:
+                    z = np.load(p)
+                    H = z["H"].astype(np.float32)
+                    if spec.get("langs"):
+                        if "L" not in z:
+                            sys.exit(f"{p} has no languages (L): capture it again with this tools/capture_hidden.py")
+                        keep = np.isin(z["L"], spec["langs"])
+                        H = H[keep]
+                    if len(H):
+                        Xs.append(H)
+                        ls.append(np.full(len(H), j))
             if not Xs:
                 sys.exit(f"no hidden states in {a.hidden}: run tools/capture_hidden.py first (needs the GPU)")
             return np.concatenate(Xs), np.concatenate(ls)
         X, lab = load("fit")
         Xh, lh = load("held")
     print(f"fit states {X.shape}, held-out states {Xh.shape}")
-    A = fit_detectors(X, lab, names, len(groups), a.lam, a.ctrl_weight)
+    A = fit_detectors(X, lab, names, len(groups), a.lam, a.ctrl_weight, a.neg_weight, a.irls)
     A, rep = calibrate(A, Xh, lh, names, len(groups))
-    print(f"{'group':9s} {'gain':>6s} {'own p10':>8s} {'worst other p95':>16s}")
-    for n, gain, p10, worst, wn in rep:
-        print(f"{n:9s} " + ("   no held-out states" if gain is None else f"{gain:6.2f} {p10:8.2f} {worst:10.2f} ({wn})"))
+    print(f"{'group':9s} {'gain':>6s} {'own p10':>8s} {'worst other p95':>16s} {'worst other p1':>14s}")
+    for n, gain, p10, worst, wn, neg in rep:
+        print(f"{n:9s} " + ("   no held-out states" if gain is None else f"{gain:6.2f} {p10:8.2f} {worst:10.2f} ({wn}) {neg:8.2f}"))
     B = np.stack([mask_column(G["groups"][g], tiers, infos, raws, types) for g in groups], axis=1)
     for j, g in enumerate(groups):
         col = B[:, j]
         print(f"  {g:8s} lowers {(col < 0).sum():6d} tokens; strongest {col.min():.1f}")
     desc = (f"Qwen4-35B-A3B head LoRA, rank {len(groups)}: per-group detector (calibrated ridge) x token tiers "
-            f"(foreign scripts, glue-aware Latin). Groups: {', '.join(groups)}")
+            f"(foreign scripts, glue-aware Latin). Groups: {', '.join(groups)}. Profile: {os.path.basename(a.groups)}"
+            + (f", scale {a.scale}" if a.scale != 1.0 else "")
+            + (f", negative-tail weight {a.neg_weight}" if a.neg_weight else ""))
     write_lora(a.out, A, B, desc, cfg)
     r = lfcore.gguf_reader(cfg, a.out)
     shapes = {t.name: (t.shape.tolist(), t.tensor_type.name) for t in r.tensors}
@@ -202,8 +306,8 @@ def main():
     assert shapes["output.weight.lora_b"] == ([len(groups), len(raws)], "F16"), shapes
     print(f"wrote {a.out} ({os.path.getsize(a.out) / 2**20:.1f} MiB), tensors {shapes}")
     if a.selftest:
-        own = [p10 for _, gain, p10, _, _ in rep]
-        worst = [w for _, _, _, w, _ in rep]
+        own = [r[2] for r in rep]
+        worst = [r[3] for r in rep]
         assert min(own) > 0.7 and max(worst) < 0.3, (own, worst)
         print("selftest OK")
 

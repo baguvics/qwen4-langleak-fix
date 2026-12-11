@@ -1,0 +1,23 @@
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 54b30f8e2..e703be66d 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -2478,7 +2478,17 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+                         if (n_outputs) {
+                             GGML_ASSERT( n_outputs_prev + n_outputs <= n_outputs_all);
+                             GGML_ASSERT((n_outputs_prev + n_outputs)*n_embd_out <= (int64_t) embd.size);
+-                            ggml_backend_tensor_get_async(backend_embd, t_embd, embd_out, 0, n_outputs*n_embd_out*sizeof(float));
++                            const int64_t n_row = t_embd->ne[0];
++                            if (n_row == (int64_t) n_embd_out) {
++                                ggml_backend_tensor_get_async(backend_embd, t_embd, embd_out, 0, n_outputs*n_embd_out*sizeof(float));
++                            } else {
++                                // result_norm is narrower than n_embd_out (qwen4exp keeps n_embd_out hc-wide
++                                // for the MTP head), so copy row by row; the rest of each row is left as it was
++                                GGML_ASSERT(n_row < (int64_t) n_embd_out && t_embd->ne[1] >= n_outputs);
++                                for (int64_t r = 0; r < n_outputs; ++r) {
++                                    ggml_backend_tensor_get_async(backend_embd, t_embd, embd_out + r*n_embd_out, r*n_row*sizeof(float), n_row*sizeof(float));
++                                }
++                            }
+                         }
+                     } break;
+                 case LLAMA_POOLING_TYPE_MEAN:

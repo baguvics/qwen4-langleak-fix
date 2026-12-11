@@ -7,6 +7,13 @@ Qwen4-35B-A3B sometimes puts Chinese characters or English words into an answer 
 
 A small adapter file, loaded into an unpatched llama.cpp, removes most of it; together with LPFchan's LoRA even more.
 
+> **Status, 2026-12-11: this project is finished.** I also maintain [langleak-bench](https://github.com/baguvics/langleak-bench),
+> the benchmark that compares fixes for these leaks, and ranking my own fixes on my own benchmark is a conflict of
+> interest that disclosure does not remove. This last release adds an optional output-matrix file (the "head", below)
+> and the tool that made it. After it I make no new adapters or heads. The adapter and the head stay available as they
+> are; I still answer issues here, and the work goes into the benchmark. Anyone is welcome to build on the tool: the benchmark will measure your fix the same way
+> as any other.
+
 Every leak count here is measured with [langleak-bench](https://github.com/baguvics/langleak-bench)
 (DOI [10.5281/zenodo.25027455](https://doi.org/10.5281/zenodo.25027455)), a benchmark by the same author. How Qwen4 compares
 with other models, and this fix with the other public ones: the [leaderboard](https://baguvics.github.io/langleak-bench/).
@@ -53,6 +60,100 @@ Mac: a community MLX build exists, not measured here ([link and remarks](#files-
 **Before you rely on it:** leaks become rare, not zero · code asked for in another language can still break, so
 run it · Korean answers of the pair may respell names · generation is several percent slower · if the pair is
 worse on your case, load this adapter alone. [Known defects](#known-defects) · [All limits](#limits)
+
+## The head: an output-matrix file for 12 languages
+
+Download `qwen4-35b-a3b-langleak-head-1.0-F16.gguf` (5.5 MB, sha256 `caf00427d7c14ef8bb9a954cfe688810832e819df5c31004032af732c03df507`) from the `head/` folder of [Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA](https://huggingface.co/Baguvics/Qwen4-35B-A3B-langleak-fix-LoRA).
+
+An optional second file, loaded together with the adapter. It edits only the output matrix (`output.weight`) of the
+model: a rank-11 LoRA with one column per group of languages. Each column has a detector that reads which language is
+being written, and a set of tokens it lowers while that language is written: Latin word pieces, more for pieces glued
+to a word, and Chinese characters in languages without them. It does not lower the letters of any other script.
+It also has a Japanese column (lowers Latin pieces and Han forms that are not Japanese) and a Chinese column (raises
+Han characters, lowers Latin a little); the file cannot be switched off per language, so it acts in Japanese and
+Chinese answers too.
+
+**For 12 languages:** Russian, Ukrainian, German, French, Spanish, Hungarian, Greek, Arabic, Hebrew, Hindi, Thai,
+Korean. **Not for Japanese or Chinese.**
+
+Load it after the adapter, separated by a comma (two `--lora` flags also work: llama.cpp prints a warning that
+only the last is used, but both are loaded). The head was measured only together with the adapter, never alone on
+the unchanged model:
+```
+llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --jinja --lora Qwen4-35B-A3B-langleak-fix-LoRA-v1.0-F16.gguf,qwen4-35b-a3b-langleak-head-1.0-F16.gguf
+```
+
+**Result on a held-back set.** 90 prompts in 15 languages written for this test, plus the 36 control prompts of the
+second held-back set, which were already seen during development; the sha256 of the file was
+published before the run ([commit 9e0bfc6](https://github.com/baguvics/langleak-bench/commit/9e0bfc621c26304cae5415928a10f304bccd3b38));
+two seeds; scored once with langleak-bench 0.3.2 (column "+ foreign words"); the prompts and every answer are published ([folder](https://github.com/baguvics/langleak-bench/tree/main/results/qwen4-35b-a3b/sealed3)).
+
+| | adapter alone | adapter + head |
+|---|---:|---:|
+| answers with a foreign word, the 12 languages | 18 of 144 | **3 of 144** |
+| answers that got better / worse | | 15 / 0 (sign test p = 0.0001) |
+| controls passed, the 12 languages | 45 of 53 | 47 of 54 |
+| names asked in the name controls, kept in Latin letters | 14 of 14 controls | 14 of 14 controls |
+
+The control rows are a check that nothing broke, on controls seen before; only the 90 prompts were new.
+
+The run had four arms; this page reports the two that concern this file. All four answer files are in
+langleak-bench ([folder](https://github.com/baguvics/langleak-bench/tree/main/results/qwen4-35b-a3b/sealed3)). Fixes are compared with each other on the
+[leaderboard](https://baguvics.github.io/langleak-bench/), not here.
+
+- No language got worse.
+- The gain is in the languages not written in Latin script: Russian, Ukrainian, Greek, Arabic, Hindi, Thai and Korean.
+- In German, French, Spanish, Hungarian and Hebrew the adapter had no flagged answer on this set, and the head
+  changed nothing there.
+- English content words in Latin-script text are not counted by the benchmark (see its issue #1). Counted separately with a frequency-list rule:
+  - on this set, German 0 → 1 and the others 0;
+  - on the earlier sets, Hungarian answers with an English word went from 1 to 3 of 36 and French from 0 to 2 of 36;
+  - a head with random weights gave 3 of 36 in Hungarian.
+
+  The head is not claimed to help in these four languages.
+- **Japanese and Chinese:** not designed for them. On this set they changed by: Japanese 1 → 0, Chinese 0 → 0, Traditional Chinese 5 → 3 of 12 answers each. For these languages, use the adapter alone.
+
+**How the scope was chosen.** The head was first built and judged for all 15 languages and fell short in Japanese
+and Chinese on the development set and two earlier held-back sets (540 answers; "the earlier sets" below). The scope
+was narrowed to 12 languages on 2026-12-11, after those sets had been read and before the held-back set was run.
+Their numbers are therefore not given as test results.
+
+**Costs and limits, seen on the earlier sets:**
+- one answer in 540 ran away into one repeated token, in Japanese. The head lowers native kanji at some states, and a
+  token it leaves alone took their place;
+- names the answer adds on its own (not the ones asked for) can move to the native script, for example a brand written in Hangul or Arabic letters;
+- English glosses in brackets can be dropped;
+- brand names that are also common English words (Apple, Edge, Opera, Signal, Teams) are in the lowered tier; no asked
+  name was lost on the held-back set (14 of 14 name controls), but such names can be written less often;
+- a replaced word can change meaning slightly (on the held-back set: "energy" became the Arabic word for "gas" in one answer);
+- one set, two seeds, one quantisation (UD-IQ4_XS), one sampler setting, one detector version, 144 answers in scope.
+
+**The tool.** `tools/fit_head_lora.py` builds such a file on the CPU in minutes from hidden states captured once on
+the GPU with `tools/capture_hidden.py` (a stock llama.cpp build stops with "tensor read out of bounds" on this model in embeddings
+mode; `tools/llama-embd-rows.patch`, a 12-line change to `src/llama-context.cpp` made on commit `db7654fe6` of ggml-org/llama.cpp, makes it
+work); `tools/groups_latinhan.json` is the
+configuration of this release; `tools/gate_head.py` prints, before any GPU run, how much each class of tokens moves in
+each language, as means and as the share of positions moved by more than 1. Run on the unshipped profiles it prints their fault on the CPU (for the first general head: 44% to 81% of
+each language's own written letters lowered by more than 1). Run on the shipped head it also prints GATE FAIL:
+kanji and Han lowered by more than 1 at 14% of the written positions in Japanese, 23% in Chinese and 9% in
+Traditional Chinese (limit 5%), and glued Latin pieces at -0.31 to -0.50 in German, French and Spanish
+(limit 0.3). The head was released with these for the 12 languages; they are the costs listed above and the
+reason Japanese and Chinese are out of scope. The share column was added after the runaway answer: means
+alone had not shown it. `gate_head.py` needs the `gguf` package. `tools/experiments/` holds the configurations that were tried and not shipped, one line each.
+
+What we learned, for anyone building on it:
+1. **Do not lower another script's letters in a multi-column head.** Every column then lowers every other language's
+   own text by the sum of the other detectors' readings. In our first general head this made a capitalised English
+   word cheaper than Cyrillic, and Russian answers got worse.
+2. **Check the shift per token class per language before you run anything.** The detectors' calibration report
+   alone did not show it.
+3. **A frequency list can tell a common English word from a name ("Museum" from "Samsung"); a token tier cannot.
+   Neither can tell "Museum" from "Apple".**
+4. **Han penalties add up across columns.** At states where a non-Han detector reads high, the native kanji of
+   Japanese text are lowered. This caused the one runaway answer, and it is one of the reasons Japanese and Chinese are
+   out of scope (the other: Simplified forms in Traditional Chinese answers on the earlier sets).
+5. **Judge with a rule written before the run, on prompts nobody has seen, once.** Two earlier heads (a Russian one
+   and a first general one) looked good on the development set and failed this way.
 
 ## Without LoRA support: a merged file
 
@@ -408,10 +509,8 @@ The full list, with the measurements behind each point, is under
 
 ## What is next
 
-No run is scheduled. Not done for version 1.0 and not planned yet:
-
-- the capability tests, the model card's sampling preset and thinking on (they were run for earlier builds only);
-- other quantisations and runtimes.
+Nothing: this project is finished (see the status note at the top). Issues are still answered. Not done and now not
+planned: capability tests for version 1.0, other quantisations and runtimes.
 
 ## Credits
 
@@ -422,6 +521,8 @@ No run is scheduled. Not done for version 1.0 and not planned yet:
 - JVrachnis: the `logit_bias` rule.
 - Unsloth: the UD-IQ4_XS GGUF and the training library.
 - Fitting text for `tools/` comes from Wikipedia (CC BY-SA) and is downloaded at run time, not redistributed.
+- hermitdave/FrequencyWords (CC BY-SA 4.0): the list of common English words used to choose which capitalised pieces the head lowers; downloaded by the user to `data/en_50k.txt`, not redistributed.
+- `tools/llama-embd-rows.patch` is a change to llama.cpp (MIT).
 - The full credits, with everyone whose reports and prompts went into the measurements, are in langleak-bench.
 
 ## Licence and citation

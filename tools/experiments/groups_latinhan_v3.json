@@ -1,0 +1,180 @@
+{
+ "about": "Latin+Han head (after the 2026-12-11 review): no column lowers another non-Latin script (foreign_script 0), so a language's own letters are not lowered by the sum of the other detectors; fit with plain ridge (no --neg-weight). Capitalised and all-caps pieces are lowered only when they are a common English word (latin_cap_common_*); names and brands (latin_space_other) are left alone. v3 (review Addendum L): Han tier 0 in the Latin column and -4.5 in the other eight non-Han columns (the Latin column drove the drop of native kanji at states that lean to English); camelCase identifiers of 7+ letters after a space get the lowercase tier.",
+ "groups": {
+  "cyrl": {
+   "wiki": [
+    "ru",
+    "uk",
+    "bg",
+    "sr",
+    "be",
+    "kk"
+   ],
+   "native": [
+    "cyrillic"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "greek": {
+   "wiki": [
+    "el"
+   ],
+   "native": [
+    "greek"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "arab": {
+   "wiki": [
+    "ar",
+    "fa",
+    "ur"
+   ],
+   "native": [
+    "arabic"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "hebr": {
+   "wiki": [
+    "he"
+   ],
+   "native": [
+    "hebrew"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "deva": {
+   "wiki": [
+    "hi",
+    "mr",
+    "ne"
+   ],
+   "native": [
+    "devanagari"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "beng": {
+   "wiki": [
+    "bn"
+   ],
+   "native": [
+    "bengali"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "thai": {
+   "wiki": [
+    "th"
+   ],
+   "native": [
+    "thai"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "hang": {
+   "wiki": [
+    "ko"
+   ],
+   "native": [
+    "hangul"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "ja": {
+   "wiki": [
+    "ja"
+   ],
+   "native": [
+    "kana",
+    "han"
+   ],
+   "han": "jis",
+   "latin": "penalise",
+   "han_bonus": 0.25,
+   "foreign_han": -6.0
+  },
+  "latn": {
+   "wiki": [
+    "de",
+    "fr",
+    "es",
+    "it",
+    "pt",
+    "nl",
+    "pl",
+    "cs",
+    "hu",
+    "tr",
+    "sv",
+    "vi",
+    "id"
+   ],
+   "native": [
+    "latin"
+   ],
+   "han": "leak",
+   "latin": "free",
+   "latin_bonus": {
+    "space_lower": 0.18,
+    "glue_lower": 0.6,
+    "accented": 0.31,
+    "cap_common": 0.31
+   },
+   "foreign_han": 0.0
+  },
+  "zh": {
+   "from": [
+    "ctrl_zh",
+    "zh_hant"
+   ],
+   "native": [
+    "han"
+   ],
+   "han": "native",
+   "latin": "penalise_soft",
+   "han_bonus": 0.423
+  }
+ },
+ "controls": {
+  "ctrl_en": {
+   "wiki": [
+    "en"
+   ]
+  },
+  "ctrl_code": {
+   "builtin": "code"
+  }
+ },
+ "tiers": {
+  "about": "Logit change per unit of detector activation (1.0 = typical native prose after calibration).",
+  "foreign_han": -4.5,
+  "foreign_script": 0.0,
+  "foreign_partial_utf8": 0.0,
+  "latin_glue_lower": -4.0,
+  "latin_glue_other": -1.5,
+  "latin_space_lower": -2.0,
+  "latin_space_other": 0.0,
+  "latin_accented": -3.0,
+  "latin_soft_factor": 0.6,
+  "latin_cap_common_factor": 0.75,
+  "latin_cap_common_top": 5000,
+  "latin_cap_common_list": "data/en_50k.txt",
+  "camel_min_letters": 7,
+  "camel_exempt": [
+   "eCommerce",
+   "eSports",
+   "iPhones",
+   "microSD"
+  ]
+ }
+}

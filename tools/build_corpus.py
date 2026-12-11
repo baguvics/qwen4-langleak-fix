@@ -11,8 +11,8 @@ processes ordinary text in each language; no Wikipedia text is redistributed wit
 
 Each line: {"group", "lang", "split": "fit" | "held", "text"}. Every fifth passage is held out.
 The zh edition mixes Simplified and Traditional pages: groups.json filters them ("simplified" keeps passages with
-five or more Simplified-only characters, "traditional" keeps passages with none). Install OpenCC for an exact test
-(pip install opencc-python-reimplemented).
+five or more Simplified-only characters, "traditional" keeps passages with none; the characters are those of the
+table han_forms.txt next to lfcore.py, no package is needed).
 """
 import argparse
 import json

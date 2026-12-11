@@ -1,0 +1,59 @@
+{
+ "about": "Spec head for he: one column fitted on the hebr group (Wikipedia + model answers). Touches only Latin and Han tokens (foreign_script and partial UTF-8 tiers are 0), so the native letters of other languages are never lowered if the detector leaks onto them. Dev experiment.",
+ "groups": {
+  "he": {
+   "from": "hebr",
+   "native": [
+    "hebrew"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  }
+ },
+ "controls": {
+  "ctrl_cyrl": {
+   "from": "cyrl"
+  },
+  "ctrl_greek": {
+   "from": "greek"
+  },
+  "ctrl_arab": {
+   "from": "arab"
+  },
+  "ctrl_deva": {
+   "from": "deva"
+  },
+  "ctrl_beng": {
+   "from": "beng"
+  },
+  "ctrl_thai": {
+   "from": "thai"
+  },
+  "ctrl_hang": {
+   "from": "hang"
+  },
+  "ctrl_ja": {
+   "from": "ja"
+  },
+  "ctrl_latn": {
+   "from": "latn"
+  },
+  "ctrl_zh_hant": {
+   "from": "zh_hant"
+  },
+  "ctrl_en": {},
+  "ctrl_zh": {},
+  "ctrl_code": {}
+ },
+ "tiers": {
+  "foreign_han": -6.0,
+  "foreign_script": 0.0,
+  "foreign_partial_utf8": 0.0,
+  "latin_glue_lower": -4.0,
+  "latin_glue_other": -1.5,
+  "latin_space_lower": -2.0,
+  "latin_space_other": -0.5,
+  "latin_accented": -3.0,
+  "latin_soft_factor": 0.6
+ }
+}

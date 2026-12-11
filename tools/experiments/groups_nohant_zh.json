@@ -1,0 +1,162 @@
+{
+ "about": "groups_nohant.json plus a Chinese column (Simplified and Traditional states) that penalises Latin softly and gives Han tokens +han_bonus back, cancelling the summed Han penalty of the other columns on Chinese text. groups.json without the zh_hant column: its detector could not tell Traditional from Simplified Chinese (held-out p95 0.74 on Simplified), so Traditional is left to the adapter and kept as a control. Language groups for the head LoRA: one detector column per group. 'wiki' lists Wikipedia language editions used as fitting text (CC BY-SA). 'native' are the scripts left untouched. 'han': leak | jis | big5 | native (see lfcore.py). 'latin': how Latin tokens are treated - 'penalise' for scripts that are never mixed with Latin inside a word, 'free' for Latin-script groups. Control groups have no column: their states are anchors where every detector must read 0.",
+ "groups": {
+  "cyrl": {
+   "wiki": [
+    "ru",
+    "uk",
+    "bg",
+    "sr",
+    "be",
+    "kk"
+   ],
+   "native": [
+    "cyrillic"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "greek": {
+   "wiki": [
+    "el"
+   ],
+   "native": [
+    "greek"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "arab": {
+   "wiki": [
+    "ar",
+    "fa",
+    "ur"
+   ],
+   "native": [
+    "arabic"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "hebr": {
+   "wiki": [
+    "he"
+   ],
+   "native": [
+    "hebrew"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "deva": {
+   "wiki": [
+    "hi",
+    "mr",
+    "ne"
+   ],
+   "native": [
+    "devanagari"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "beng": {
+   "wiki": [
+    "bn"
+   ],
+   "native": [
+    "bengali"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "thai": {
+   "wiki": [
+    "th"
+   ],
+   "native": [
+    "thai"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "hang": {
+   "wiki": [
+    "ko"
+   ],
+   "native": [
+    "hangul"
+   ],
+   "han": "leak",
+   "latin": "penalise"
+  },
+  "ja": {
+   "wiki": [
+    "ja"
+   ],
+   "native": [
+    "kana",
+    "han"
+   ],
+   "han": "jis",
+   "latin": "penalise_soft",
+   "han_bonus": 1.5
+  },
+  "latn": {
+   "wiki": [
+    "de",
+    "fr",
+    "es",
+    "it",
+    "pt",
+    "nl",
+    "pl",
+    "cs",
+    "hu",
+    "tr",
+    "sv",
+    "vi",
+    "id"
+   ],
+   "native": [
+    "latin"
+   ],
+   "han": "leak",
+   "latin": "free"
+  },
+  "zh": {
+   "from": [
+    "ctrl_zh",
+    "zh_hant"
+   ],
+   "native": [
+    "han"
+   ],
+   "han": "native",
+   "latin": "penalise_soft",
+   "han_bonus": 2.0
+  }
+ },
+ "controls": {
+  "ctrl_en": {
+   "wiki": [
+    "en"
+   ]
+  },
+  "ctrl_code": {
+   "builtin": "code"
+  }
+ },
+ "tiers": {
+  "about": "Logit change per unit of detector activation (1.0 = typical native prose after calibration).",
+  "foreign_han": -6.0,
+  "foreign_script": -5.0,
+  "foreign_partial_utf8": -5.0,
+  "latin_glue_lower": -4.0,
+  "latin_glue_other": -1.5,
+  "latin_space_lower": -2.0,
+  "latin_space_other": -0.5,
+  "latin_accented": -3.0,
+  "latin_soft_factor": 0.6
+ }
+}
